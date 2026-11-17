@@ -13,7 +13,7 @@ A request alfred refuses answers with an HTTP status and a JSON body. When alfre
 | Code | Status | Means | Answered by |
 |---|---|---|---|
 | `invalid_id` | 422 | the id in the path is not an id -- not an ObjectId's 24 hex digits -- refused before anything is looked up | every project, captions and render route that takes an id |
-| `not_found` | 404 | no such project or render, or not yours: alfred does not say which; or no such file in the media library | every project, captions and render route that takes an id; `GET /media/{name}/audio` |
+| `not_found` | 404 | no such project or render, or not yours: alfred does not say which; or no such file in the media library; or a job the workshop has not told alfred of | every project, captions and render route that takes an id; `GET /media/{name}/audio`; the two `GET /workshop/jobs/{id}/…` routes |
 | `too_many_captions` | 422 | more captions than the 1000 a project carries | `PUT /project/{id}/captions`, `POST /project`, `POST /render` |
 | `caption_file_unreadable` | 422 | the subtitle file cannot be read; `detail` names the line | `POST /project/{id}/captions/import` |
 | `audio_engine_missing` | 503 | no audio engine alfred can ask: none is configured, or a setting or this build cannot reach one; `detail` is the reason `GET /health` gives as `audio_engine.detail`. Asked for an analysis, also an engine whose contract offers none | `POST /project/{id}/captions/transcribe`, `GET /media/{name}/audio` |
@@ -37,6 +37,7 @@ A request alfred refuses answers with an HTTP status and a JSON body. When alfre
 | `media_silent` | 422 | the file is an image, which has no sound to analyse | `GET /media/{name}/audio` |
 | `audio_engine_refused` | 422 | the audio engine would not take the file -- no sound in it, a type it does not read, too large; `detail` is the engine's reason | `GET /media/{name}/audio` |
 | `audio_engine_failed` | 502 | the audio engine could not be reached, broke, or answered something that is not an answer; asking again may work | `GET /media/{name}/audio` |
+| `workshop_missing` | 503 | no workshop hub alfred can ask: `ALFRED_WORKSHOP_URL` is unset or not an http(s) address; `detail` says which | `GET /workshop/jobs/{id}/timeline`, `GET /workshop/jobs/{id}/report` |
 | `previews_busy` | 503 | the server is drawing as many previews as it will (`ALFRED_PREVIEW_CONCURRENCY`), and none came free within `ALFRED_PREVIEW_WAIT` seconds; ask again after the seconds the `Retry-After` header gives | `POST /preview/`, `GET /preview/template/{name}` |
 | `mail_not_configured` | 503 | the server has no mail set up (`EMAIL_SERVER`, `EMAIL_USERNAME` and `EMAIL_SENDTO`), so nothing was made or queued | `POST /render/{id}/report`, `POST /invoice` |
 | `mail_not_queued` | 503 | the broker would not take the mail; nothing will be sent, and asking again later may queue it | `POST /render/{id}/report`, `POST /invoice` |
