@@ -16,6 +16,7 @@ nav:
       - Make a video: guide.md
   - Reference:
       - Captions: captions.md
+      - The workshop: workshop.md
       - Editing by text: editing-by-text.md
       - Editing tools: tools.md
       - Configuration: configuration.md

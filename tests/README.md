@@ -45,6 +45,12 @@ tests/
                          hashing, held to the release and the originals
     test_preview_slots.py  so many previews at once; the rest wait, then 503
     test_support_mail.py   support mail is queued, sent by the worker, retried
+    test_workshop.py     the hub's adapter: off when unset, the event stream
+                         parsed, only GET /surfaces* and one observation sent
+    test_workshop_record.py a job's stages, the timeline of pictures against
+                         them, and the report, from times alone
+    test_workshop_watch.py what the watcher keeps, and says once per job
+    test_workshop_routes.py /workshop: the state, a timeline, a report
     test_refusal_codes.py every refusal code is in docs/api/errors.md and is
                          answered by a request; covered routes raise none without
                          one

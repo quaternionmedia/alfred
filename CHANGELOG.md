@@ -386,6 +386,12 @@ accepted are now refused, and a production stack needs its own signing key.
 
 ### Added
 
+- **The workshop** (`docs/workshop.md`): with `ALFRED_WORKSHOP_URL` set to
+  apothecary's hub, alfred reads a printer's and a router's jobs and pictures,
+  lines the pictures up against each job's stages, and answers `GET /workshop`,
+  `GET /workshop/jobs/{id}/timeline` and `GET /workshop/jobs/{id}/report`. It
+  says what each finished job's record shows back to the hub, once, and sends
+  no machine command. Off when the setting is unset.
 - **The user journeys** (`docs/journeys.md`): a first video, your own
   footage, titles, rendering, captions, a phone, coming back, an account, an
   assistant, and what to do when something goes wrong. A line under the
