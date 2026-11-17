@@ -8,7 +8,7 @@ picture's `taken_at` is its file's time. Nothing here needs apothecary
 running, and nothing is on the network: `StubHub` answers from memory where
 `utils.workshop.transport()` would reach it.
 
-The job: a print on `garage`'s printer, 20:00 to 20:30 on 2026-11-16, seen at
+The job: a print on `garage`'s printer, 20:00 to 20:30, seen at
 its stages by the watcher's reads (`SAMPLES`), with pictures before, during
 and after it, one without a time, one from another site's camera and one
 upload no camera took.
