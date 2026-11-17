@@ -1,0 +1,486 @@
+"""The record of a job: what the hub said of it, lined up against the pictures.
+
+Pure: times and metadata only. Nothing here reads a file, asks the hub or
+touches a media library; `utils.workshop_watch` hands it what it was told and
+`routes.workshop` hands the answer on.
+
+**What a job's record holds.** The hub's `jobs` surface says that a job began
+and that it ended, with its times; between those it says only where the job
+stands when somebody reads it (`detail.stage`, `progress`). So a stage is known
+by the reads alfred made while the job ran: a `Sample` is one read, and a
+stage's span runs from the first read that showed it to the first read that
+showed another. How far to trust a span is said with it (`unwatched_seconds`:
+the time after the last read that showed the stage, and before the next
+reading), not smoothed over. A job alfred was not watching has no samples
+between its begin and its end, and says so (`watched` is false).
+
+**What a picture's time is.** The hub gives each picture a `taken_at`, which is
+its file's time: when a camera's frame was kept, which is when it was taken,
+and for a picture someone uploaded, when it was put there, which may not be.
+That distinction is the entry's `time_basis`. A picture with no readable time
+is placed nowhere: `position` is `unknown`, and it comes last. A time is never
+made up for one.
+
+**What the timeline says** is which picture or clip stands at which stage of
+the job at the time it carries: the stage and progress of the latest read at
+or before that time. It is a step, not an interpolation, and `progress_as_of`
+is the time of the read it came from.
+"""
+
+import json
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from itertools import pairwise
+from typing import Any, Dict, Iterable, List, Optional
+
+TIMELINE_FORMAT = 'alfred.job-timeline/1'
+REPORT_FORMAT = 'alfred.job-report/1'
+
+# Where a job ended: not stages, so no span of their own.
+TERMINAL = ('done', 'cancelled', 'failed')
+
+# Reads kept of one job; past it the middle ones are thinned.
+SAMPLES_MOST = 4000
+
+# A report's stages and gaps, at most, before the hub's 16 KB are in question.
+STAGES_MOST = 200
+GAPS_MOST = 50
+
+# A stretch of a job with no picture, longer than this, is a gap.
+GAP_SECONDS = 60.0
+
+# What a reader is told, so nobody has to know the fold to read the record.
+NOTE = (
+    "What the record shows of what the hub and its cameras gave alfred: stages "
+    "as alfred's reads of the hub saw them, pictures by their file times. It "
+    'says nothing about how the print went.'
+)
+
+
+def parse_time(value) -> Optional[datetime]:
+    """An ISO 8601 time with its zone, or None. A time with no zone cannot be
+    set beside the others, so it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else None
+
+
+def shown(when: Optional[datetime]) -> Optional[str]:
+    return when.astimezone(timezone.utc).isoformat() if when else None
+
+
+def seconds_between(later: Optional[datetime], earlier: Optional[datetime]):
+    if later is None or earlier is None:
+        return None
+    return round((later - earlier).total_seconds(), 3)
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One read of a running job (or its end): when, which stage, how far."""
+
+    at: datetime
+    stage: Optional[str]
+    progress: Optional[float]
+
+
+def _stage_of(job: dict) -> Optional[str]:
+    detail = job.get('detail')
+    stage = detail.get('stage') if isinstance(detail, dict) else None
+    return stage if isinstance(stage, str) else None
+
+
+def _progress_of(job: dict) -> Optional[float]:
+    progress = job.get('progress')
+    if isinstance(progress, bool) or not isinstance(progress, (int, float)):
+        return None
+    return float(progress)
+
+
+@dataclass
+class JobRecord:
+    """One job as alfred has seen it: the hub's facts, and the reads made."""
+
+    id: str
+    kind: Optional[str] = None
+    site: Optional[str] = None
+    machine: Optional[str] = None
+    part: Optional[str] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    outcome: str = 'running'
+    reason: Optional[str] = None
+    samples: List[Sample] = field(default_factory=list)
+
+    @property
+    def running(self) -> bool:
+        return self.outcome == 'running'
+
+    def see(self, job: dict, seen_at: datetime) -> None:
+        """Take what the hub says of this job, as it stood at `seen_at`: its
+        facts, and a read of it. A job that has ended is a final read, at the
+        time it ended; its stage is how it ended."""
+        machine, part = job.get('machine'), job.get('part')
+        self.kind = job.get('kind') if isinstance(job.get('kind'), str) else self.kind
+        self.site = job.get('site') if isinstance(job.get('site'), str) else self.site
+        if isinstance(machine, dict):
+            self.machine = machine.get('path') or machine.get('port') or self.machine
+        if isinstance(part, dict):
+            self.part = part.get('name') or part.get('path') or self.part
+        self.started_at = parse_time(job.get('started_at')) or self.started_at
+        outcome = job.get('outcome')
+        if isinstance(outcome, str):
+            self.outcome = outcome
+        reason = job.get('reason')
+        self.reason = reason if isinstance(reason, str) else self.reason
+        if self.running:
+            self._read(Sample(seen_at, _stage_of(job), _progress_of(job)))
+            return
+        self.finished_at = (
+            parse_time(job.get('finished_at')) or self.finished_at or seen_at
+        )
+        self._read(
+            Sample(self.finished_at, self.outcome, _progress_of(job)), final=True
+        )
+
+    def _read(self, sample: Sample, final=False) -> None:
+        if final:
+            self.samples = [s for s in self.samples if s.stage not in TERMINAL]
+        elif self.samples and (self.samples[-1].stage, self.samples[-1].progress) == (
+            sample.stage,
+            sample.progress,
+        ):
+            return
+        self.samples.append(sample)
+        self.samples.sort(key=lambda s: s.at)
+        if len(self.samples) > SAMPLES_MOST:
+            del self.samples[1:-1:2]
+
+    @property
+    def watched(self) -> bool:
+        """Whether any read was made while it ran, beyond its begin and end."""
+        return len([s for s in self.samples if s.stage not in TERMINAL]) > 1
+
+    def summary(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            'kind': self.kind,
+            'site': self.site,
+            'machine': self.machine,
+            'part': self.part,
+            'started_at': shown(self.started_at),
+            'finished_at': shown(self.finished_at),
+            'outcome': self.outcome,
+            'reason': self.reason,
+            'running': self.running,
+            'seconds': seconds_between(self.finished_at, self.started_at),
+            'watched': self.watched,
+            'reads': len(self.samples),
+        }
+
+
+# --- stages -----------------------------------------------------------------
+
+
+def stages(record: JobRecord) -> List[Dict[str, Any]]:
+    """The job's stages in order, each from the first read that showed it to
+    the first read that showed another (or to the end of the job).
+
+    `stage` is None for time nobody read: the start of a job alfred came to
+    late, or a whole job it was not watching. `seconds` is None while the last
+    stage is still running. `unwatched_seconds` is how long after the last
+    read that showed the stage it stayed in question.
+    """
+    reads = [s for s in record.samples if s.stage not in TERMINAL]
+    runs: List[List[Sample]] = []
+    for sample in reads:
+        if runs and runs[-1][0].stage == sample.stage:
+            runs[-1].append(sample)
+        else:
+            runs.append([sample])
+    spans = []
+    first = runs[0][0].at if runs else record.finished_at
+    # Time nobody read: before the first read, or all of a job not watched.
+    if record.started_at and first and (first - record.started_at).total_seconds() > 1:
+        spans.append(
+            {
+                'stage': None,
+                'from': record.started_at,
+                'last_seen': None,
+                'until': first,
+                'reads': 0,
+            }
+        )
+    for index, run in enumerate(runs):
+        later = runs[index + 1][0].at if index + 1 < len(runs) else record.finished_at
+        spans.append(
+            {
+                'stage': run[0].stage,
+                'from': run[0].at,
+                'last_seen': run[-1].at,
+                'until': later,
+                'reads': len(run),
+            }
+        )
+    out = []
+    for span in spans:
+        out.append(
+            {
+                'stage': span['stage'],
+                'from': shown(span['from']),
+                'until': shown(span['until']),
+                'seconds': seconds_between(span['until'], span['from']),
+                'unwatched_seconds': seconds_between(span['until'], span['last_seen']),
+                'reads': span['reads'],
+                '_from': span['from'],
+            }
+        )
+    return out
+
+
+def _progress_at(record: JobRecord, when: datetime):
+    """The latest read at or before `when`: (progress, the read's time)."""
+    reads = [s for s in record.samples if s.progress is not None]
+    times = [s.at for s in reads]
+    index = bisect_right(times, when) - 1
+    if index < 0:
+        return None, None
+    return reads[index].progress, reads[index].at
+
+
+# --- what is shown ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A picture or a clip, with the time it carries, if any."""
+
+    kind: str  # 'picture' or 'clip'
+    name: str
+    path: Optional[str]
+    at: Optional[datetime]
+    time_basis: Optional[str]
+    source: str
+    camera: Optional[Dict[str, str]] = None
+    duration: Optional[float] = None
+
+
+def pictures_from(listed: Iterable[dict]) -> List[Shown]:
+    """The hub's `pictures` surface as things shown. A kept camera frame's time
+    is when it was taken; any other picture's is its file's."""
+    found = []
+    for item in listed:
+        if not isinstance(item, dict):
+            continue
+        name = item.get('name') if isinstance(item.get('name'), str) else None
+        path = item.get('path') if isinstance(item.get('path'), str) else None
+        if name is None and path is None:
+            continue
+        camera = item.get('camera')
+        camera = (
+            {'site': camera.get('site'), 'name': camera.get('name')}
+            if isinstance(camera, dict)
+            else None
+        )
+        when = parse_time(item.get('taken_at'))
+        found.append(
+            Shown(
+                kind='picture',
+                name=name or path,
+                path=path,
+                at=when,
+                time_basis=(
+                    None
+                    if when is None
+                    else 'captured' if item.get('kept') == 'capture' else 'filed'
+                ),
+                source='apothecary.pictures',
+                camera=camera,
+            )
+        )
+    return found
+
+
+def clip_from_file(name: str, modified: datetime, duration: Optional[float]) -> Shown:
+    """One of alfred's own library files as a thing shown. The library knows a
+    file's length and its modification time, never when it was filmed, so that
+    time is what it carries, as `file_modified`."""
+    return Shown(
+        'clip', name, name, modified, 'file_modified', 'alfred.library', None, duration
+    )
+
+
+def _position(record: JobRecord, when: Optional[datetime]) -> str:
+    if when is None or record.started_at is None:
+        return 'unknown'
+    if when < record.started_at:
+        return 'before'
+    if record.finished_at is not None and when > record.finished_at:
+        return 'after'
+    return 'during'
+
+
+def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
+    """The job's timeline: every picture and clip, in time order, with the
+    stage and progress it stands at, and where it falls against the job.
+
+    Pictures from another site's camera are left out and counted; a picture no
+    camera took is kept, and says so by having no camera.
+    """
+    spans = stages(record)
+    froms = [span['_from'] for span in spans]
+    entries = []
+    other_site = 0
+    for thing in things:
+        camera_site = thing.camera.get('site') if thing.camera else None
+        if record.site and camera_site and camera_site != record.site:
+            other_site += 1
+            continue
+        position = _position(record, thing.at)
+        entry = {
+            'kind': thing.kind,
+            'name': thing.name,
+            'path': thing.path,
+            'source': thing.source,
+            'camera': thing.camera,
+            'at': shown(thing.at),
+            'time_basis': thing.time_basis,
+            'position': position,
+            'offset_seconds': seconds_between(thing.at, record.started_at),
+            'duration': thing.duration,
+            'stage': None,
+            'stage_index': None,
+            'progress': None,
+            'progress_as_of': None,
+        }
+        if position == 'during' and spans:
+            index = max(bisect_right(froms, thing.at) - 1, 0)
+            entry['stage'] = spans[index]['stage']
+            entry['stage_index'] = index
+            progress, as_of = _progress_at(record, thing.at)
+            entry['progress'], entry['progress_as_of'] = progress, shown(as_of)
+        entries.append(
+            (
+                thing.at is None,
+                thing.at or datetime.min.replace(tzinfo=timezone.utc),
+                thing.name,
+                entry,
+            )
+        )
+    entries.sort(key=lambda e: e[:3])
+    ordered = [e[3] for e in entries]
+    counts = {
+        position: sum(1 for e in ordered if e['position'] == position)
+        for position in ('before', 'during', 'after', 'unknown')
+    }
+    counts['excluded_other_site'] = other_site
+    return {
+        'format': TIMELINE_FORMAT,
+        'job': record.summary(),
+        'stages': [_without_private(span) for span in spans],
+        'entries': ordered,
+        'counts': counts,
+        'notes': _notes(record, counts),
+    }
+
+
+def _without_private(span: dict) -> dict:
+    return {k: v for k, v in span.items() if not k.startswith('_')}
+
+
+def _notes(record: JobRecord, counts: Dict[str, int]) -> List[str]:
+    notes = [NOTE]
+    if record.started_at is None:
+        notes.append(
+            'The hub gave no start time for this job, so nothing is placed against it.'
+        )
+    if not record.watched:
+        notes.append(
+            'alfred was not reading this job while it ran, so its stages between '
+            'begin and end are not known.'
+        )
+    if counts['unknown']:
+        notes.append(f"{counts['unknown']} had no time and are placed nowhere.")
+    if counts['before'] or counts['after']:
+        notes.append(
+            f"{counts['before']} fall before the job and {counts['after']} after it, "
+            'and are not counted in it.'
+        )
+    if record.running:
+        notes.append('The job is still running: its last stage has no end yet.')
+    return notes
+
+
+# --- the report -------------------------------------------------------------
+
+
+def report(
+    record: JobRecord, things: Iterable[Shown], gap_seconds: float = GAP_SECONDS
+) -> Dict[str, Any]:
+    """The job's report: its stages with their durations and the pictures at
+    each, the counts of pictures, and the stretches of the job nobody took a
+    picture of."""
+    lined = timeline(record, things)
+    during = [e for e in lined['entries'] if e['position'] == 'during']
+    per_stage = [dict(span, pictures=0) for span in lined['stages']]
+    for entry in during:
+        if entry['stage_index'] is not None:
+            per_stage[entry['stage_index']]['pictures'] += 1
+    gaps = _gaps(record, during, gap_seconds)
+    return {
+        'format': REPORT_FORMAT,
+        'job': lined['job'],
+        'stages': per_stage[:STAGES_MOST],
+        'stages_total': len(per_stage),
+        'pictures': lined['counts'],
+        'gap_seconds': gap_seconds,
+        'gaps': gaps[:GAPS_MOST],
+        'gaps_total': len(gaps),
+        'notes': lined['notes'],
+    }
+
+
+def _gaps(record: JobRecord, during: List[dict], limit: float) -> List[dict]:
+    """The stretches of the job, over `limit` seconds, with no picture: from
+    the start to the first, between two, and from the last to the end."""
+    if record.started_at is None:
+        return []
+    marks = [(record.started_at, None)] + [
+        (parse_time(e['at']), e['name']) for e in during
+    ]
+    if record.finished_at is not None:
+        marks.append((record.finished_at, None))
+    found = []
+    for (start, after), (end, before) in pairwise(marks):
+        length = (end - start).total_seconds()
+        if length > limit:
+            found.append(
+                {
+                    'from': shown(start),
+                    'until': shown(end),
+                    'seconds': round(length, 3),
+                    'after_picture': after,
+                    'before_picture': before,
+                }
+            )
+    return found
+
+
+def fit(body: Dict[str, Any], most: int) -> Dict[str, Any]:
+    """`body` trimmed, a gap and then a stage at a time from the end, until it
+    is at most `most` bytes as JSON; what was dropped is still counted in its
+    `_total`. A body with nothing to trim is returned as it is."""
+    body = dict(body)
+    while len(json.dumps(body).encode('utf-8')) > most and (
+        body['gaps'] or len(body['stages']) > 1
+    ):
+        if body['gaps']:
+            body['gaps'] = body['gaps'][: len(body['gaps']) // 2]
+        else:
+            body['stages'] = body['stages'][: len(body['stages']) // 2 or 1]
+    return body

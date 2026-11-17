@@ -1,0 +1,422 @@
+"""The record of a job: stages, the timeline of what is shown, the report.
+
+Pure times and metadata, so these run on dicts in the shape the hub gives
+(`workshop_world`). The job is 20:00 to 20:30; the pictures stand before it,
+in it, after it, at no time, at another site's camera and from an upload.
+"""
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from alfred.core.utils import workshop_record as record_module
+from alfred.core.utils.workshop import BODY_MOST
+from alfred.core.utils.workshop_record import (
+    JobRecord,
+    clip_from_file,
+    fit,
+    parse_time,
+    pictures_from,
+    report,
+    stages,
+    timeline,
+)
+from tests.unit.workshop_world import (
+    ENDED_AT,
+    JOB_ID,
+    PICTURES,
+    SAMPLES,
+    at,
+    ended,
+    job,
+    picture,
+)
+
+
+def watched():
+    """A job read at each of `SAMPLES` while it ran, then seen to end."""
+    record = JobRecord(JOB_ID)
+    for clock, stage, progress in SAMPLES:
+        record.see(job(stage, progress), parse_time(at(clock)))
+    record.see(ended(), parse_time(ENDED_AT))
+    return record
+
+
+def unwatched():
+    """A job alfred heard begin and end, and read in between not at all."""
+    record = JobRecord(JOB_ID)
+    record.see(job(), parse_time(at('20:00:00')))
+    record.see(ended(), parse_time(ENDED_AT))
+    return record
+
+
+def names(entries, position):
+    return [e['name'] for e in entries if e['position'] == position]
+
+
+class TestTheStages:
+    def test_each_runs_from_the_first_read_showing_it_to_the_first_showing_another(
+        self,
+    ):
+        spans = stages(watched())
+        assert [
+            (s['stage'], s['from'][11:19], s['until'][11:19], s['seconds'])
+            for s in spans
+        ] == [
+            ('starting', '20:00:00', '20:00:10', 10.0),
+            ('heating', '20:00:10', '20:03:00', 170.0),
+            ('printing', '20:03:00', '20:29:00', 1560.0),
+            ('finishing', '20:29:00', '20:30:00', 60.0),
+        ]
+
+    def test_the_time_after_a_stage_was_last_seen_is_said_not_smoothed(self):
+        printing = stages(watched())[2]
+        assert printing['reads'] == 3
+        assert printing['unwatched_seconds'] == 540.0  # last read 20:20, next 20:29
+
+    def test_the_end_is_not_a_stage(self):
+        assert 'done' not in [s['stage'] for s in stages(watched())]
+
+    def test_a_job_that_was_not_watched_says_so_instead_of_inventing_stages(self):
+        record = JobRecord(JOB_ID)
+        record.see(ended(), parse_time(ENDED_AT))
+        record.started_at = parse_time(at('20:00:00'))
+        [span] = stages(record)
+        assert (span['stage'], span['seconds'], span['reads']) == (None, 1800.0, 0)
+        assert not record.watched
+
+    def test_a_job_seen_only_at_its_begin_and_end_leaves_its_one_stage_in_question(
+        self,
+    ):
+        record = unwatched()
+        [span] = stages(record)
+        assert (span['stage'], span['reads']) == ('starting', 1)
+        assert span['unwatched_seconds'] == 1800.0
+        assert not record.watched
+
+    def test_a_job_alfred_came_to_late_has_time_nobody_read(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.4), parse_time(at('20:15:00')))
+        record.see(ended(), parse_time(ENDED_AT))
+        assert [(s['stage'], s['seconds']) for s in stages(record)] == [
+            (None, 900.0),
+            ('printing', 900.0),
+        ]
+
+    def test_a_stage_that_comes_back_is_a_second_span(self):
+        record = JobRecord(JOB_ID)
+        for clock, stage in [
+            ('20:00:00', 'printing'),
+            ('20:05:00', 'paused'),
+            ('20:08:00', 'printing'),
+        ]:
+            record.see(job(stage), parse_time(at(clock)))
+        record.see(ended(), parse_time(ENDED_AT))
+        assert [s['stage'] for s in stages(record)] == [
+            'printing',
+            'paused',
+            'printing',
+        ]
+
+    def test_a_running_job_s_last_stage_has_no_end_yet(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')))
+        record.see(job('printing', 0.2), parse_time(at('20:04:00')))
+        last = stages(record)[-1]
+        assert (last['until'], last['seconds'], last['unwatched_seconds']) == (
+            None,
+            None,
+            None,
+        )
+
+    def test_a_read_that_shows_nothing_new_is_not_kept(self):
+        record = JobRecord(JOB_ID)
+        for minute in range(5):
+            record.see(job('printing', 0.1), parse_time(at(f'20:0{minute}:00')))
+        assert len(record.samples) == 1
+
+    def test_the_reads_kept_of_one_job_are_bounded(self, monkeypatch):
+        monkeypatch.setattr(record_module, 'SAMPLES_MOST', 50)
+        record = JobRecord(JOB_ID)
+        for tick in range(200):
+            record.see(
+                job('printing', tick / 1000),
+                parse_time(at('20:00:00')) + _seconds(tick),
+            )
+        assert len(record.samples) <= 50
+        assert (
+            record.samples[0].progress == 0.0 and record.samples[-1].progress == 0.199
+        )
+
+
+def _seconds(count):
+    from datetime import timedelta
+
+    return timedelta(seconds=count)
+
+
+class TestTheTimeline:
+    def lined(self):
+        return timeline(watched(), pictures_from(PICTURES))
+
+    def test_before_during_after_and_no_time_are_told_apart(self):
+        entries = self.lined()['entries']
+        assert names(entries, 'before') == ['20261116T195500.000-garage--camera_1.png']
+        assert names(entries, 'after') == ['20261116T204000.000-garage--camera_1.png']
+        assert names(entries, 'unknown') == ['no-time.png']
+        assert len(names(entries, 'during')) == 6
+
+    def test_in_time_order_with_what_has_no_time_last(self):
+        entries = self.lined()['entries']
+        timed = [e['at'] for e in entries if e['at']]
+        assert timed == sorted(timed)
+        assert entries[-1]['name'] == 'no-time.png' and entries[-1]['at'] is None
+        assert entries[0]['position'] == 'before'
+
+    def test_a_picture_with_no_time_is_placed_nowhere_and_given_none(self):
+        [entry] = [e for e in self.lined()['entries'] if e['name'] == 'no-time.png']
+        assert entry['at'] is None and entry['offset_seconds'] is None
+        assert entry['stage'] is None and entry['progress'] is None
+        assert entry['time_basis'] is None
+
+    def test_a_picture_outside_the_job_has_no_stage(self):
+        for entry in self.lined()['entries']:
+            if entry['position'] in ('before', 'after'):
+                assert (entry['stage'], entry['progress']) == (None, None)
+
+    def test_each_picture_in_the_job_stands_at_the_stage_and_progress_last_read(self):
+        got = {
+            e['at'][11:19]: (e['stage'], e['progress'], e['progress_as_of'][11:19])
+            for e in self.lined()['entries']
+            if e['position'] == 'during'
+        }
+        assert got == {
+            '20:02:00': ('heating', 0.0, '20:00:10'),
+            '20:05:00': ('printing', 0.05, '20:03:00'),
+            '20:12:00': ('printing', 0.35, '20:10:00'),
+            '20:15:00': ('printing', 0.35, '20:10:00'),
+            '20:21:00': ('printing', 0.7, '20:20:00'),
+            '20:29:30': ('finishing', 0.99, '20:29:00'),
+        }
+
+    def test_the_offset_is_from_the_job_s_start_and_negative_before_it(self):
+        offsets = {
+            e['name']: e['offset_seconds'] for e in self.lined()['entries'] if e['at']
+        }
+        assert offsets['20261116T195500.000-garage--camera_1.png'] == -300.0
+        assert offsets['20261116T200200.000-garage--camera_1.png'] == 120.0
+
+    def test_another_site_s_camera_is_left_out_and_counted(self):
+        lined = self.lined()
+        assert lined['counts']['excluded_other_site'] == 1
+        assert not [
+            e for e in lined['entries'] if e['camera'] and e['camera']['site'] == 'shed'
+        ]
+
+    def test_an_upload_no_camera_took_is_kept_and_says_its_time_is_when_it_was_filed(
+        self,
+    ):
+        [entry] = [
+            e for e in self.lined()['entries'] if e['name'] == 'bench-upload.jpg'
+        ]
+        assert (entry['camera'], entry['time_basis']) == (None, 'filed')
+
+    def test_a_kept_camera_frame_is_a_captured_time(self):
+        assert {
+            e['time_basis'] for e in self.lined()['entries'] if e['camera'] and e['at']
+        } == {'captured'}
+
+    def test_a_job_with_no_site_takes_every_camera(self):
+        record = watched()
+        record.site = None
+        assert (
+            timeline(record, pictures_from(PICTURES))['counts']['excluded_other_site']
+            == 0
+        )
+
+    def test_a_time_with_no_zone_is_no_time(self):
+        naive = picture('20:05:00')
+        naive['taken_at'] = '2026-11-16T20:05:00'
+        [entry] = timeline(watched(), pictures_from([naive]))['entries']
+        assert (entry['position'], entry['at']) == ('unknown', None)
+
+    @pytest.mark.parametrize(
+        'bad', [None, '', 'yesterday', 7, [], '2026-13-40T00:00:00+00:00']
+    )
+    def test_a_time_that_is_not_one_is_no_time(self, bad):
+        odd = picture('20:05:00')
+        odd['taken_at'] = bad
+        [entry] = timeline(watched(), pictures_from([odd]))['entries']
+        assert entry['position'] == 'unknown'
+
+    def test_a_listing_entry_that_is_not_a_picture_is_passed_over(self):
+        assert pictures_from(['x', 3, None, {}, {'taken_at': at('20:05:00')}]) == []
+
+    def test_a_clip_of_alfred_s_own_carries_the_time_its_file_does(self):
+        clip = clip_from_file('videos/lapse.mp4', parse_time(at('20:10:00')), 12.5)
+        [entry] = timeline(watched(), [clip])['entries']
+        assert (
+            entry['kind'],
+            entry['source'],
+            entry['time_basis'],
+            entry['duration'],
+        ) == (
+            'clip',
+            'alfred.library',
+            'file_modified',
+            12.5,
+        )
+        assert (entry['position'], entry['stage']) == ('during', 'printing')
+
+    def test_a_job_that_is_still_running_has_no_after(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')))
+        late = picture('23:59:00')
+        [entry] = timeline(record, pictures_from([late]))['entries']
+        assert entry['position'] == 'during' and entry['stage'] == 'printing'
+
+    def test_nothing_is_placed_against_a_job_with_no_start(self):
+        record = JobRecord(JOB_ID)
+        [entry] = timeline(record, pictures_from([picture('20:05:00')]))['entries']
+        assert entry['position'] == 'unknown'
+        assert any('no start time' in note for note in timeline(record, [])['notes'])
+
+    def test_the_notes_say_what_the_record_does_not_know(self):
+        notes = timeline(unwatched(), pictures_from(PICTURES))['notes']
+        assert any('not reading this job' in n for n in notes)
+        assert any('had no time' in n for n in notes)
+        assert any('before the job' in n for n in notes)
+
+    def test_the_same_inputs_make_the_same_timeline(self):
+        assert self.lined() == self.lined()
+
+
+class TestTheReport:
+    def made(self, **kwargs):
+        return report(watched(), pictures_from(PICTURES), **kwargs)
+
+    def test_stages_with_their_durations_and_pictures(self):
+        got = [(s['stage'], s['seconds'], s['pictures']) for s in self.made()['stages']]
+        assert got == [
+            ('starting', 10.0, 0),
+            ('heating', 170.0, 1),
+            ('printing', 1560.0, 4),
+            ('finishing', 60.0, 1),
+        ]
+
+    def test_counts_of_pictures_in_the_job_and_outside_it(self):
+        assert self.made()['pictures'] == {
+            'before': 1,
+            'during': 6,
+            'after': 1,
+            'unknown': 1,
+            'excluded_other_site': 1,
+        }
+
+    def test_a_picture_is_counted_at_the_stage_it_stands_at_not_the_stage_s_name(self):
+        record = JobRecord(JOB_ID)
+        for clock, stage in [
+            ('20:00:00', 'printing'),
+            ('20:10:00', 'paused'),
+            ('20:20:00', 'printing'),
+        ]:
+            record.see(job(stage), parse_time(at(clock)))
+        record.see(ended(), parse_time(ENDED_AT))
+        made = report(
+            record,
+            pictures_from(
+                [picture('20:01:00'), picture('20:21:00'), picture('20:22:00')]
+            ),
+        )
+        assert [(s['stage'], s['pictures']) for s in made['stages']] == [
+            ('printing', 1),
+            ('paused', 0),
+            ('printing', 2),
+        ]
+
+    def test_the_gaps_are_the_stretches_with_no_picture(self):
+        gaps = self.made(gap_seconds=400)['gaps']
+        assert [(g['from'][11:19], g['until'][11:19], g['seconds']) for g in gaps] == [
+            ('20:05:00', '20:12:00', 420.0),
+            ('20:21:00', '20:29:30', 510.0),
+        ]
+        assert gaps[0]['after_picture'].endswith('200500.000-garage--camera_1.png')
+
+    def test_the_start_and_the_end_of_the_job_bound_a_gap(self):
+        gaps = self.made(gap_seconds=100)['gaps']
+        assert gaps[0]['after_picture'] is None and gaps[0]['from'][11:19] == '20:00:00'
+        record = watched()
+        end = report(record, pictures_from([picture('20:01:00')]), gap_seconds=100)[
+            'gaps'
+        ][-1]
+        assert (
+            end['before_picture'] is None
+            and end['until'] == record.summary()['finished_at']
+        )
+
+    def test_a_job_with_no_picture_is_one_gap_the_length_of_it(self):
+        [gap] = report(watched(), [])['gaps']
+        assert gap['seconds'] == 1800.0
+        assert (gap['after_picture'], gap['before_picture']) == (None, None)
+
+    def test_pictures_outside_the_job_do_not_close_a_gap(self):
+        before_after = [picture('19:59:59'), picture('20:30:01')]
+        [gap] = report(watched(), pictures_from(before_after))['gaps']
+        assert gap['seconds'] == 1800.0
+
+    def test_a_running_job_has_no_gap_at_its_open_end(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')))
+        made = report(record, pictures_from([picture('20:01:00')]), gap_seconds=30)
+        assert [g['until'][11:19] for g in made['gaps']] == ['20:01:00']
+
+    def test_it_says_what_it_shows_and_nothing_about_how_the_print_went(self):
+        made = self.made()
+        text = json.dumps(made).lower()
+        assert 'says nothing about how the print went' in text
+        for verdict in ('success', 'failure', 'good', 'bad', 'defect', 'spaghetti'):
+            assert verdict not in text
+
+    def test_it_fits_the_hub_s_limit(self):
+        assert len(json.dumps(self.made()).encode()) < BODY_MOST
+
+    def test_a_report_too_large_is_trimmed_and_counts_what_it_dropped(self):
+        many = [
+            picture(f'20:{m:02d}:{s:02d}')
+            for m in range(0, 30)
+            for s in range(0, 60, 40)
+        ]
+        big = report(watched(), pictures_from(many), gap_seconds=1)
+        assert big['gaps_total'] > 50 and len(big['gaps']) == 50
+        small = fit(big, 2000)
+        assert len(json.dumps(small).encode()) <= 2000
+        assert small['gaps_total'] == big['gaps_total'] and len(small['gaps']) < 50
+
+    def test_a_report_that_fits_is_not_changed(self):
+        made = self.made()
+        assert fit(made, BODY_MOST) == made
+
+
+def test_the_fold_imports_no_media_library():
+    """Times and metadata only: standard library, and nothing of alfred's own."""
+    tree = ast.parse(Path(record_module.__file__).read_text(encoding='utf-8'))
+    imported = {
+        (
+            (node.module or '').split('.')[0]
+            if isinstance(node, ast.ImportFrom)
+            else alias.name.split('.')[0]
+        )
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in (node.names if isinstance(node, ast.Import) else [None])
+    }
+    assert imported <= {
+        'json',
+        'bisect',
+        'dataclasses',
+        'datetime',
+        'itertools',
+        'typing',
+    }, imported
