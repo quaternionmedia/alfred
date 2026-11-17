@@ -1,0 +1,313 @@
+"""The watcher: what alfred keeps of the workshop, and what it says back.
+
+Driven against the stand-in hub with no clock but the one the tests hand it:
+a job's reads, the recorded stream, a picture kept and forgotten, and the
+observation said once -- refused, failed, or already said.
+"""
+
+import threading
+
+import pytest
+
+from alfred import config
+from alfred.core.utils import workshop, workshop_watch
+from alfred.core.utils.workshop_record import parse_time
+from alfred.core.utils.workshop_watch import ATTEMPTS, Watcher
+from tests.unit.workshop_world import (
+    ENDED_AT,
+    JOB_ID,
+    PICTURES,
+    SAMPLES,
+    STREAM,
+    StubHub,
+    at,
+    ended,
+    job,
+    picture,
+)
+
+URL = 'http://127.0.0.1:6283'
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    stub = StubHub()
+    monkeypatch.setattr(config, 'WORKSHOP_URL', URL)
+    monkeypatch.setattr(config, 'WORKSHOP_POLL', 0.01)
+    monkeypatch.setattr(workshop, 'transport', lambda: stub)
+    return stub
+
+
+def events(text=STREAM):
+    return [workshop.interpret(f) for f in workshop.parse(text.splitlines())]
+
+
+def a_job_watched_to_its_end(watcher):
+    """The recorded session: the begin heard on the stream, the stages read as
+    the job ran, the picture kept and the end heard on the stream."""
+    begin, kept, _comment, missed, end = events()[1:]
+    watcher.apply(begin)
+    for clock, stage, progress in SAMPLES:
+        watcher.take_jobs([job(stage, progress)], parse_time(at(clock)))
+    watcher.apply(kept)
+    watcher.apply(missed)
+    watcher.take_pictures(PICTURES)
+    watcher.apply(end)
+
+
+class TestWhatIsSeen:
+    def test_the_recorded_session_makes_the_record_of_the_job(self):
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        record = watcher.record(JOB_ID)
+        assert (record.outcome, record.finished_at.isoformat()) == ('done', ENDED_AT)
+        assert record.watched and record.site == 'garage'
+        assert [s.stage for s in record.samples][-1] == 'done'
+
+    def test_a_missed_is_counted_and_asks_for_the_pictures_again(self):
+        watcher = Watcher()
+        watcher.apply(workshop.Missed(3))
+        assert (watcher.missed, watcher.stale) == (3, True)
+        watcher.take_pictures([])
+        assert watcher.stale is False
+
+    def test_a_picture_kept_is_added_and_one_forgotten_is_dropped(self):
+        watcher = Watcher()
+        watcher.take_pictures(PICTURES[:2])
+        new = picture('20:07:00')
+        watcher.apply(workshop.Change(1, 'pictures', new['path'], None, {'kept': new}))
+        assert watcher.pictures[0] == new and len(watcher.pictures) == 3
+        watcher.apply(workshop.Change(2, 'pictures', None, None, {'kept': new}))
+        assert len(watcher.pictures) == 3  # kept again: not twice
+        watcher.apply(
+            workshop.Change(
+                3, 'pictures', new['path'], None, {'forgotten': [new['path']]}
+            )
+        )
+        assert new not in watcher.pictures and len(watcher.pictures) == 2
+
+    def test_a_pile_gathered_is_read_again_rather_than_guessed_at(self):
+        watcher = Watcher()
+        watcher.apply(workshop.Change(1, 'pictures', None, None, {'looked': 4}))
+        assert watcher.stale
+
+    def test_what_is_not_an_event_is_counted_and_a_comment_is_nothing(self):
+        watcher = Watcher()
+        watcher.apply(workshop.Unreadable('no'))
+        watcher.apply(workshop.Comment('still here'))
+        assert (watcher.unreadable, watcher.last_event_at) == (1, None)
+
+    def test_a_change_to_a_surface_it_does_not_follow_is_let_go(self):
+        watcher = Watcher()
+        watcher.apply(workshop.Change(1, 'lighting', None, None, {'id': 'x'}))
+        watcher.apply(workshop.Change(2, 'jobs', None, None, 'not a job'))
+        assert watcher.records == {} and watcher.pictures == []
+
+    def test_only_the_newest_jobs_are_kept(self, monkeypatch):
+        monkeypatch.setattr(workshop_watch, 'JOBS_MOST', 3)
+        watcher = Watcher()
+        watcher.take_jobs(
+            [job(job_id=f'j{n}') | {'started_at': at(f'1{n}:00:00')} for n in range(6)]
+        )
+        assert sorted(watcher.records) == ['j3', 'j4', 'j5']
+
+    def test_the_state_lists_the_running_job_first_then_the_newest(self):
+        watcher = Watcher()
+        watcher.take_jobs(
+            [
+                ended() | {'id': 'old', 'started_at': at('18:00:00')},
+                job(job_id='live') | {'started_at': at('08:00:00')},
+            ]
+        )
+        watcher.take_jobs([ended() | {'id': 'newer', 'started_at': at('19:00:00')}])
+        assert [j['id'] for j in watcher.state()['jobs']] == ['live', 'newer', 'old']
+
+
+class TestSayingWhatWasFound:
+    def say(self, hub):
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        watcher.say_finished()
+        return watcher
+
+    def test_one_observation_per_finished_job_about_the_jobs_surface(self, hub):
+        watcher = self.say(hub)
+        [posted] = hub.posted
+        assert (posted['by'], posted['surface'], posted['frame'], posted['key']) == (
+            'alfred',
+            'jobs',
+            'none',
+            JOB_ID,
+        )
+        assert posted['at'] == ENDED_AT
+        assert posted['body']['format'] == 'alfred.job-report/1'
+        assert watcher.reports[JOB_ID]['state'] == 'posted'
+
+    def test_the_body_is_the_summary_of_stages_pictures_and_gaps(self, hub):
+        self.say(hub)
+        body = hub.posted[0]['body']
+        assert [(s['stage'], s['seconds'], s['pictures']) for s in body['stages']] == [
+            ('starting', 10.0, 0),
+            ('heating', 170.0, 1),
+            ('printing', 1560.0, 4),
+            ('finishing', 60.0, 1),
+        ]
+        assert body['pictures']['during'] == 6 and body['gaps']
+        assert len(str(body).encode()) < workshop.BODY_MOST
+
+    def test_it_is_said_once_however_many_times_the_loop_comes_round(self, hub):
+        watcher = self.say(hub)
+        watcher.say_finished()
+        watcher.say_finished()
+        assert len(hub.posted) == 1
+
+    def test_a_job_still_running_is_not_reported(self, hub):
+        watcher = Watcher()
+        watcher.take_jobs([job('printing', 0.4)], parse_time(at('20:10:00')))
+        watcher.say_finished()
+        assert hub.posted == []
+
+    def test_a_job_first_met_already_ended_has_nothing_to_say(self, hub):
+        watcher = Watcher()
+        watcher.take_jobs([ended()])
+        watcher.say_finished()
+        assert hub.posted == [] and watcher.reports == {}
+
+    @pytest.mark.parametrize('status', [403, 404, 422])
+    def test_a_refusal_is_kept_with_why_and_not_tried_again(self, hub, status):
+        hub.observe_status = status
+        watcher = self.say(hub)
+        watcher.say_finished()
+        watcher.say_finished()
+        assert len(hub.posted) == 1
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['status']) == ('refused', status)
+        assert 'no' in said['why']
+        assert watcher.state()['reports'][JOB_ID]['state'] == 'refused'
+
+    def test_the_member_table_is_named_when_alfred_is_not_in_it(self, hub):
+        hub.observe_status = 403
+        assert (
+            "member table does not name 'alfred'"
+            in self.say(hub).reports[JOB_ID]['why']
+        )
+
+    def test_a_failure_is_tried_a_few_times_and_then_given_up_on(self, hub):
+        hub.observe_status = 500
+        watcher = self.say(hub)
+        for _ in range(5):
+            watcher.say_finished()
+        assert len(hub.posted) == ATTEMPTS
+        assert watcher.reports[JOB_ID]['state'] == 'gave_up'
+
+    def test_one_that_arrives_after_a_failure_is_posted(self, hub):
+        hub.observe_status = 500
+        watcher = self.say(hub)
+        hub.observe_status = 201
+        watcher.say_finished()
+        assert watcher.reports[JOB_ID]['state'] == 'posted' and len(hub.posted) == 2
+
+    def test_what_alfred_said_before_a_restart_is_not_said_again(self, hub):
+        hub.observed = [{'key': JOB_ID}, {'key': None}]
+        watcher = Watcher()
+        watcher.learn_what_was_said()
+        a_job_watched_to_its_end(watcher)
+        watcher.say_finished()
+        assert hub.posted == [] and watcher.reports[JOB_ID]['earlier'] is True
+
+    def test_a_report_larger_than_the_hub_keeps_is_trimmed_to_fit(
+        self, hub, monkeypatch
+    ):
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        many = [picture(f'20:{m:02d}:{s:02d}') for m in range(30) for s in (0, 20, 40)]
+        watcher.take_pictures(many)
+        monkeypatch.setattr(workshop, 'BODY_MOST', 1500)
+        watcher.say_finished()
+        assert watcher.reports[JOB_ID]['state'] == 'posted'
+        assert len(str(hub.posted[0]['body']).encode()) < 2000
+
+
+class TestTheLoop:
+    def test_a_cycle_reads_then_follows_then_asks_for_nothing_else(self, hub):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        hub.stream_text = ': still here\n\n'
+        watcher = Watcher()
+        watcher.cycle()
+        assert [(m, p) for m, p, _ in hub.requests] == [
+            ('GET', '/surfaces/jobs'),
+            ('GET', '/surfaces/pictures'),
+            ('GET', '/surfaces/events'),
+        ]
+        state = watcher.state()
+        assert (state['reachable'], state['last_error'], state['following']) == (
+            True,
+            None,
+            False,
+        )
+        assert state['pictures_known'] == len(PICTURES)
+
+    def test_a_cycle_that_sees_a_job_end_says_what_it_found(self, hub):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        watcher = Watcher()
+        watcher.cycle()  # the stream says the job ended
+        assert watcher.record(JOB_ID).outcome == 'done'
+        assert [(m, p) for m, p, _ in hub.requests][-1] == (
+            'POST',
+            '/surfaces/contributed',
+        )
+
+    def test_a_cycle_never_sends_a_machine_command(self, hub):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        Watcher().cycle()
+        assert {p for _, p, _ in hub.requests} <= {
+            '/surfaces/jobs',
+            '/surfaces/pictures',
+            '/surfaces/events',
+            '/surfaces/contributed',
+        }
+
+    def test_a_hub_that_does_not_answer_is_noted_and_waited_for_longer_each_time(
+        self, hub, monkeypatch
+    ):
+        class Down:
+            def request(self, *args, **kwargs):
+                raise ConnectionError('connection refused')
+
+        class Stop:
+            def __init__(self):
+                self.waits = []
+
+            def is_set(self):
+                return len(self.waits) >= 3
+
+            def wait(self, seconds):
+                self.waits.append(seconds)
+
+        monkeypatch.setattr(workshop, 'transport', Down)
+        monkeypatch.setattr(config, 'WORKSHOP_POLL', 2)
+        stop, watcher = Stop(), Watcher()
+        watcher.run(stop)
+        assert stop.waits == [4, 8, 16]
+        state = watcher.state()
+        assert (
+            state['reachable'] is False and 'connection refused' in state['last_error']
+        )
+
+    def test_with_no_hub_the_loop_ends_at_once_and_says_why(self, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_URL', None)
+        watcher = Watcher()
+        watcher.run(threading.Event())
+        assert 'ALFRED_WORKSHOP_URL' in watcher.state()['last_error']
+        assert watcher.state()['configured'] is False
+
+    def test_it_is_not_started_without_a_hub(self, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_URL', None)
+        before = threading.active_count()
+        assert workshop_watch.start() is False
+        assert threading.active_count() == before
+
+    def test_the_state_of_a_new_watcher_says_it_has_seen_nothing(self, hub):
+        state = Watcher().state()
+        assert (state['reachable'], state['jobs'], state['reports']) == (None, [], {})
+        assert state['hub'] == URL and state['problem'] is None
