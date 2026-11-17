@@ -290,6 +290,19 @@ def resolve_audio_engine_contract(env):
 
 AUDIO_ENGINE_CONTRACT = resolve_audio_engine_contract(environ)
 
+# The workshop's hub: apothecary, which drives the printer and the router and
+# keeps the job and picture records alfred watches. Reached only through
+# `utils.workshop`, by `GET /surfaces*` and the one observation alfred posts.
+# Unset: alfred watches nothing. See docs/workshop.md.
+WORKSHOP_URL = (environ.get('ALFRED_WORKSHOP_URL') or '').strip() or None
+
+# Seconds one request to the hub may take.
+WORKSHOP_TIMEOUT = resolve_seconds(environ, 'ALFRED_WORKSHOP_TIMEOUT', 10)
+
+# Seconds between the watcher's reads of the hub's jobs: a stage is known to
+# no finer than this, as a job's change stream says only that it began and ended.
+WORKSHOP_POLL = resolve_seconds(environ, 'ALFRED_WORKSHOP_POLL', 10)
+
 DB_URL = environ.get('DB_URL')
 DB_NAME = environ.get('DB_NAME', 'db')
 

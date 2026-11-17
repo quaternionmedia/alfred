@@ -91,6 +91,9 @@ All four are read by the api.
 | `ALFRED_AUDIO_ENGINE_URL` | unset: no engine | The engine's base address, for transcribing captions and analysing media. Unset, captions can still be typed and imported, and **Transcribe timeline** says why it cannot. [Docker hosts and joe](#docker-hosts-and-joe). |
 | `ALFRED_AUDIO_ENGINE_TIMEOUT` | `1800` | Seconds one request to the engine may take. |
 | `ALFRED_AUDIO_ENGINE_CONTRACT_<FIELD>` | vox's | One field of vox's `EngineContract`, for an engine that spells its API differently from joe: `ALFRED_AUDIO_ENGINE_CONTRACT_MEDIA_UPLOAD=/v2/upload`; `none` says the engine does not offer it. `GET /health` reports a name that is not a field. The stacks pass one variable per field. |
+| `ALFRED_WORKSHOP_URL` | unset: no workshop | The base address of apothecary's hub, such as `http://127.0.0.1:6283`, which alfred reads the jobs and pictures of a printer or router from, to line them up. Unset, alfred watches nothing. alfred sends no machine command: it reads `GET /surfaces*` and posts one observation per finished job. |
+| `ALFRED_WORKSHOP_TIMEOUT` | `10` | Seconds one request to the hub may take. |
+| `ALFRED_WORKSHOP_POLL` | `10` | Seconds between the watcher's reads of the hub's jobs. A stage is known to no finer than this, since the hub says only that a job began and ended. |
 
 [Captions](captions.md#the-audio-engine) has what alfred asks the engine, and
 vox's README the contract itself.

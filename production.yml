@@ -28,6 +28,10 @@ x-alfred-settings: &alfred-settings
   ALFRED_SMTP_TIMEOUT:
   ALFRED_AUDIO_ENGINE_URL:
   ALFRED_AUDIO_ENGINE_TIMEOUT:
+  # apothecary's hub, for alfred to watch a job; docs/workshop.md.
+  ALFRED_WORKSHOP_URL:
+  ALFRED_WORKSHOP_TIMEOUT:
+  ALFRED_WORKSHOP_POLL:
 
 # One per field of vox's EngineContract; see dev.yml.
 x-audio-engine-contract: &audio-engine-contract
