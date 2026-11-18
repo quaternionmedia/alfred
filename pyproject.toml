@@ -83,6 +83,7 @@ markers = [
     "needs_db: requires a running MongoDB",
     "needs_docker: requires a working Docker daemon; builds or runs containers",
     "needs_imagemagick: requires ImageMagick able to render text with a findable font",
+    "needs_apothecary: requires an apothecary checkout named by ALFRED_FAMILY_APOTHECARY, with its own .venv; starts its simulated server",
 ]
 # An xfail pins a defect: when the defect is fixed, the test fails, and the marker comes off.
 xfail_strict = true

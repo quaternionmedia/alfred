@@ -54,6 +54,10 @@ tests/
     test_refusal_codes.py every refusal code is in docs/api/errors.md and is
                          answered by a request; covered routes raise none without
                          one
+  family/              needs a sibling checkout: ALFRED_FAMILY_APOTHECARY names
+                       apothecary's (with its own .venv) and the run starts its
+                       simulated server on 127.0.0.1:6292, then stops it
+    test_workshop_hub.py alfred watches a simulated print, with no stub
   pipeline/            needs ffmpeg, no DB, no network
     test_render_pipeline.py
   integration/         needs MongoDB at DB_URL: the app in-process, real auth
@@ -67,7 +71,8 @@ tests/
 ## Tiers
 
 Markers, registered in `pyproject.toml` under `[tool.pytest.ini_options]`:
-`needs_ffmpeg`, `needs_db`, `needs_docker`, and `needs_imagemagick`, for a
+`needs_ffmpeg`, `needs_db`, `needs_docker`, `needs_apothecary` (a checkout named by
+`ALFRED_FAMILY_APOTHECARY`), and `needs_imagemagick`, for a
 test that draws text and so needs ImageMagick able to find a font.
 `conftest.py` probes for each tool and skips a marked test on its absence,
 never on its failure, so a bare `pdm run pytest` is safe on any checkout; the
