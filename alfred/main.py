@@ -18,6 +18,7 @@ from alfred.config import (
 )
 from alfred.core import errors
 from alfred.core.models.users import UserRead, UserUpdate
+from alfred.core.models.workshop import WorkshopRecord
 from alfred.core.responses import MediaAwareGZipMiddleware
 from alfred.core.routes import (
     ProjectAPI,
@@ -284,6 +285,7 @@ async def on_startup():
             projects.schema,
             projects.create_schema,
             projects.update_schema,
+            WorkshopRecord,
         ],
     )
     # Watching starts only where ALFRED_WORKSHOP_URL names a hub.

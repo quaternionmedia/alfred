@@ -180,6 +180,88 @@ class JobRecord:
         if len(self.samples) > SAMPLES_MOST:
             del self.samples[1:-1:2]
 
+    def merge(self, other: 'JobRecord') -> None:
+        """Take what another copy of this job's record (another process's,
+        read from the store) knows: the facts it has and this lacks, and every
+        read of its that this has not got."""
+        for name in ('kind', 'site', 'machine', 'part', 'reason'):
+            if getattr(self, name) is None:
+                setattr(self, name, getattr(other, name))
+        self.started_at = self.started_at or other.started_at
+        if self.running and not other.running:
+            self.outcome, self.finished_at = other.outcome, other.finished_at
+        have = {(s.at, s.stage, s.progress) for s in self.samples}
+        self.samples += [
+            s for s in other.samples if (s.at, s.stage, s.progress) not in have
+        ]
+        if not self.running:
+            terminal = [s for s in self.samples if s.stage in TERMINAL]
+            self.samples = [s for s in self.samples if s.stage not in TERMINAL]
+            self.samples += terminal[-1:]
+        self.samples.sort(key=lambda s: s.at)
+        if len(self.samples) > SAMPLES_MOST:
+            del self.samples[1:-1:2]
+
+    def to_dict(self) -> Dict[str, Any]:
+        """The record as it is stored (models/workshop.py)."""
+        return {
+            'job_id': self.id,
+            'kind': self.kind,
+            'site': self.site,
+            'machine': self.machine,
+            'part': self.part,
+            'started_at': self.started_at,
+            'finished_at': self.finished_at,
+            'outcome': self.outcome,
+            'reason': self.reason,
+            'samples': [
+                {
+                    'at': s.at,
+                    'stage': s.stage,
+                    'progress': s.progress,
+                    'source': s.source,
+                }
+                for s in self.samples
+            ],
+        }
+
+    @classmethod
+    def from_dict(cls, doc: Dict[str, Any]) -> Optional['JobRecord']:
+        """A stored record, or None for one that is not. A time stored with no
+        zone was stored as UTC, as MongoDB does."""
+
+        def when(value):
+            if isinstance(value, datetime):
+                return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            return parse_time(value)
+
+        if not isinstance(doc, dict) or not isinstance(doc.get('job_id'), str):
+            return None
+        record = cls(doc['job_id'])
+        for name in ('kind', 'site', 'machine', 'part', 'reason'):
+            value = doc.get(name)
+            setattr(record, name, value if isinstance(value, str) else None)
+        record.started_at, record.finished_at = when(doc.get('started_at')), when(
+            doc.get('finished_at')
+        )
+        outcome = doc.get('outcome')
+        record.outcome = outcome if isinstance(outcome, str) else 'running'
+        for item in doc.get('samples') or ():
+            at = when(item.get('at')) if isinstance(item, dict) else None
+            if at is None:
+                continue
+            stage, progress = item.get('stage'), item.get('progress')
+            record.samples.append(
+                Sample(
+                    at,
+                    stage if isinstance(stage, str) else None,
+                    float(progress) if isinstance(progress, (int, float)) else None,
+                    'events' if item.get('source') == 'events' else 'reads',
+                )
+            )
+        record.samples.sort(key=lambda s: s.at)
+        return record
+
     @property
     def watched(self) -> bool:
         """Whether any read was made while it ran, beyond its begin and end."""

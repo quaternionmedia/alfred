@@ -189,3 +189,27 @@ class StubHub:
     def stream(self, path, params=None):
         self.requests.append(('GET', path, dict(params or {})))
         yield from self.stream_text.splitlines()
+
+
+class MemoryStore:
+    """The record collection, in a dict: what `RecordStore` does against
+    MongoDB, with the merge it makes (`workshop_store.merged`) and nothing
+    else. `down` makes every call fail, as a database that is down does."""
+
+    def __init__(self):
+        self.documents = {}
+        self.down = False
+        self.saves = 0
+
+    def load(self):
+        if self.down:
+            raise ConnectionError('the database is down')
+        return [dict(d) for d in self.documents.values()]
+
+    def save(self, record, said=None):
+        from alfred.core.utils.workshop_store import merged
+
+        if self.down:
+            raise ConnectionError('the database is down')
+        self.saves += 1
+        self.documents[record.id] = merged(self.documents.get(record.id), record, said)

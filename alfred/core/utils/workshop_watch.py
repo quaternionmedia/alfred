@@ -1,11 +1,11 @@
 """The watcher: what alfred has seen of the workshop, kept in this process.
 
 One `Watcher` holds the jobs the hub has told of (each a `JobRecord`) and the
-pictures it lists, and answers the routes from them; nothing is stored in the
-database. A restart forgets what was seen and reads the hub again, which still
-has every job's begin, end and outcome and every picture's time, and has lost
-only the stages alfred saw between (docs/workshop.md says what keeping them
-would add).
+pictures it lists, and answers the routes from them. The jobs' records are kept
+in the database (`utils.workshop_store`) as they change and read back at each
+cycle, so a restart keeps the stages alfred saw and every api process holds the
+same ones. The pictures are the hub's, listed again at each cycle, and kept
+nowhere.
 
 Its loop (`run`, on a daemon thread the api starts when a hub is configured):
 read the jobs and the pictures; follow the hub's stream for `WORKSHOP_POLL`
@@ -38,6 +38,7 @@ from .workshop_record import (
     pictures_from,
     report,
 )
+from .workshop_store import RecordStore
 
 # Times an observation that did not arrive is tried before it is given up on.
 ATTEMPTS = 3
@@ -54,8 +55,13 @@ def now() -> datetime:
 
 
 class Watcher:
-    def __init__(self, clock: Callable[[], datetime] = now):
+    def __init__(self, clock: Callable[[], datetime] = now, store=None):
         self.clock = clock
+        # Where records are kept (`workshop_store.RecordStore`), or None: the
+        # watcher then keeps them in this process alone.
+        self.store = store
+        self.store_error: Optional[str] = None
+        self.dirty: set = set()
         self.lock = threading.RLock()
         self.records: Dict[str, JobRecord] = {}
         self.pictures: List[dict] = []
@@ -125,6 +131,7 @@ class Watcher:
     def _see(self, job: dict, seen_at: datetime, source: str = 'reads') -> None:
         record = self.records.setdefault(job['id'], JobRecord(job['id']))
         record.see(job, seen_at, source)
+        self.dirty.add(job['id'])
 
     def _trim(self) -> None:
         if len(self.records) <= JOBS_MOST:
@@ -183,6 +190,7 @@ class Watcher:
                     'attempts': tried,
                     'at': self.clock().isoformat(),
                 }
+                self.dirty.add(record.id)
 
     def learn_what_was_said(self) -> None:
         """What alfred already said to the hub is not said again."""
@@ -195,12 +203,75 @@ class Watcher:
                         {'state': 'posted', 'attempts': 0, 'at': None, 'earlier': True},
                     )
 
+    # -- keeping and reading back what was seen ----------------------------------
+
+    def persist(self) -> None:
+        """Write each record that changed. A store that fails is noted in the
+        state and tried again next time; it never stops the watcher."""
+        if self.store is None:
+            return
+        with self.lock:
+            pending = [
+                (self.records[i], self.reports.get(i))
+                for i in self.dirty
+                if i in self.records
+            ]
+        saved = set()
+        try:
+            for record, said in pending:
+                with self.lock:
+                    shot = JobRecord.from_dict(record.to_dict())
+                self.store.save(shot, dict(said) if said else None)
+                saved.add(record.id)
+            error = None
+        except Exception as exc:  # noqa: BLE001 - a database that is down
+            error = f'{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ""}'.rstrip(
+                ': '
+            )
+        with self.lock:
+            self.dirty -= saved
+            self.store_error = error
+
+    def restore(self) -> None:
+        """Take what the store holds: the jobs seen before a restart and what
+        another process saw, and what was said of each."""
+        if self.store is None:
+            return
+        try:
+            documents = self.store.load()
+        except Exception as exc:  # noqa: BLE001
+            with self.lock:
+                self.store_error = f'{type(exc).__name__}: could not be read'
+            return
+        with self.lock:
+            for doc in documents:
+                stored = JobRecord.from_dict(doc)
+                if stored is None:
+                    continue
+                mine = self.records.get(stored.id)
+                if mine is None:
+                    self.records[stored.id] = stored
+                else:
+                    mine.merge(stored)
+                said = doc.get('said')
+                if (
+                    isinstance(said, dict)
+                    and said.get('state')
+                    and (
+                        self.reports.get(stored.id, {}).get('state') in (None, 'failed')
+                    )
+                ):
+                    self.reports[stored.id] = dict(said)
+            self._trim()
+            self.store_error = None
+
     # -- one turn of the loop -------------------------------------------------------
 
     def cycle(self) -> None:
         """Read the jobs and the pictures, follow the stream for one poll's
         time, then say what has finished. Raises what the hub's failures are;
         `run` notes them."""
+        self.restore()
         jobs = workshop.read_jobs()
         pictures = workshop.read_pictures()
         with self.lock:
@@ -214,7 +285,9 @@ class Watcher:
         finally:
             with self.lock:
                 self.following = False
+            self.persist()
         self.say_finished()
+        self.persist()
 
     def run(self, stop: threading.Event) -> None:
         failures = 0
@@ -267,6 +340,8 @@ class Watcher:
                 'poll_seconds': config.WORKSHOP_POLL,
                 'missed_events': self.missed,
                 'unreadable_events': self.unreadable,
+                'stored': self.store is not None,
+                'store_error': self.store_error,
                 'pictures_known': len(self.pictures),
                 'jobs': running + rest,
                 'reports': {k: dict(v) for k, v in self.reports.items()},
@@ -298,6 +373,8 @@ def start() -> bool:
     if workshop.problem() or (_thread and _thread.is_alive()):
         return False
     _stop.clear()
+    if _watcher.store is None:
+        _watcher.store = RecordStore()
     _thread = threading.Thread(
         target=_watcher.run, args=(_stop,), name='workshop-watcher', daemon=True
     )

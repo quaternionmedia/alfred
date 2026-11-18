@@ -7,8 +7,9 @@ taken around it, and `GET /workshop/jobs/{id}/report` counts them: stages and
 their durations, pictures at each, and the stretches with no picture
 (`utils.workshop_record`).
 
-All of it is computed on read from what the watcher holds in memory
-(`utils.workshop_watch`); nothing is stored. Visible to anyone signed in, as
+All of it is computed on read from what the watcher holds
+(`utils.workshop_watch`): the reads of each job are kept in the database
+(`models.workshop`), and an answer is made from them, not stored. Visible to anyone signed in, as
 the media library is: the workshop belongs to the server, not to one account.
 alfred only reads the hub and says what it found; it sends no machine command.
 """
@@ -102,7 +103,7 @@ def jobTimeline(job_id: str, library: bool = False):
     (`time_basis: file_modified`).
 
     Beside it, the job's `stages`, `counts` and `notes` saying what the
-    record does not know. Computed on read; nothing is stored.
+    record does not know. Computed on read from the kept reads.
     """
     watcher, record = watched_job(job_id)
     things = watcher.things() + (library_clips(record) if library else [])

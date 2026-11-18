@@ -37,9 +37,10 @@ documentation says how.
 | `ALFRED_WORKSHOP_POLL` | seconds between alfred's reads of the jobs |
 | `ALFRED_WORKSHOP_TIMEOUT` | seconds one request may take |
 
-The watcher runs on a thread of the api process, so run one api process per
-hub: two would each say the same job's record, and the hub would keep both.
-[Configuration](configuration.md) lists the settings.
+The watcher runs on a thread of each api process. What it saw of each job is
+kept in the database (see [What is kept](#what-is-kept)), so more than one
+process agrees and a restart loses nothing. [Configuration](configuration.md)
+lists the settings.
 
 ## What alfred knows of a job
 
@@ -70,8 +71,8 @@ no time is made up for it.
 ## Routes
 
 Seen by anyone signed in, as the media library is: the workshop belongs to the
-server, not to one account. Nothing is stored in the database; each answer is
-computed on read from what the watcher holds.
+server, not to one account. Each answer is computed on read from what the
+watcher holds; none is stored.
 
 | Route | Answers |
 |---|---|
@@ -123,6 +124,23 @@ the number of pictures during it (`pictures`); the `pictures` counts; and the
 `gaps`, each `{from, until, seconds, after_picture, before_picture}`, null at
 the job's start or end. `stages` is cut at 200 and `gaps` at 50, with
 `stages_total` and `gaps_total` saying how many there were.
+
+## What is kept
+
+alfred always runs with MongoDB, so what the watcher saw is stored: one
+`WorkshopRecord` document per job (`alfred/core/models/workshop.py`) holding
+the job's facts, each read of it (`at`, `stage`, `progress`, and whether it was
+an `event` or a `read`), and what alfred said to the hub of it. Each api process
+saves what changed in a cycle, merged with what is stored, and reads the others'
+back at the start of the next, so they agree to within one poll. A restart keeps
+the stages. A database that is down is noted in `GET /workshop` (`store_error`)
+and the watcher goes on from memory.
+
+Not kept: the pictures, which the hub lists again each cycle; and anything
+computed from the records (the timeline and the report), which is made on read.
+The merge is a read, a union and a write, not one atomic step: two processes
+saving one job in the same instant can lose a read that the next cycle puts
+back.
 
 ## What alfred says back
 
