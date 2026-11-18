@@ -6,6 +6,7 @@ import { Account, Login, Logout } from './Login'
 import { User } from './User'
 import { Layout } from './Components'
 import { Otto } from './Otto'
+import Workshop from './Workshop'
 // Same as the logo in Menu.js: the default import is not a URL string.
 const ICON = new URL('./assets/al-white.svg', import.meta.url).href
 
@@ -121,6 +122,10 @@ m.route(document.body, '/', {
       m.route.set('/', { ...args, stage: 'source' })
     },
   },
+  // What alfred has watched of a printer's and a router's jobs, and one job's
+  // timeline of pictures (docs/workshop.md). Behind a session like every view
+  // outside the editor: Layout asks for one.
+  '/workshop': { render: () => m(Layout, m(Workshop)) },
   '/login': { render: () => m(Layout, m(Login)) },
   '/logout': { render: () => m(Layout, m(Logout)) },
   '/account/:action': { render: () => m(Layout, m(Account)) },

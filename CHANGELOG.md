@@ -391,7 +391,11 @@ accepted are now refused, and a production stack needs its own signing key.
   lines the pictures up against each job's stages, and answers `GET /workshop`,
   `GET /workshop/jobs/{id}/timeline` and `GET /workshop/jobs/{id}/report`. It
   says what each finished job's record shows back to the hub, once, and sends
-  no machine command. Off when the setting is unset.
+  no machine command. Off when the setting is unset. What it saw of each job is
+  kept in the database; where the hub says stage changes on its stream they are
+  used, with alfred's reads as the fallback; `/#!/workshop` draws a job's
+  timeline as a strip with its report; and `GET /workshop/jobs/{id}/timelapse`
+  gives its pictures as an edit.
 - **The user journeys** (`docs/journeys.md`): a first video, your own
   footage, titles, rendering, captions, a phone, coming back, an account, an
   assistant, and what to do when something goes wrong. A line under the
