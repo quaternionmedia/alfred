@@ -87,6 +87,9 @@ class Sample:
     at: datetime
     stage: Optional[str]
     progress: Optional[float]
+    # How alfred came to know it: 'reads' (alfred asked the hub's jobs, at its
+    # own clock) or 'events' (the hub said it on its stream, at its own).
+    source: str = 'reads'
 
 
 def _stage_of(job: dict) -> Optional[str]:
@@ -121,10 +124,10 @@ class JobRecord:
     def running(self) -> bool:
         return self.outcome == 'running'
 
-    def see(self, job: dict, seen_at: datetime) -> None:
+    def see(self, job: dict, seen_at: datetime, source: str = 'reads') -> None:
         """Take what the hub says of this job, as it stood at `seen_at`: its
-        facts, and a read of it. A job that has ended is a final read, at the
-        time it ended; its stage is how it ended."""
+        facts, and a read of it, said `source`. A job that has ended is a final
+        read, at the time it ended; its stage is how it ended."""
         machine, part = job.get('machine'), job.get('part')
         self.kind = job.get('kind') if isinstance(job.get('kind'), str) else self.kind
         self.site = job.get('site') if isinstance(job.get('site'), str) else self.site
@@ -139,13 +142,22 @@ class JobRecord:
         reason = job.get('reason')
         self.reason = reason if isinstance(reason, str) else self.reason
         if self.running:
-            self._read(Sample(seen_at, _stage_of(job), _progress_of(job)))
+            stage = _stage_of(job)
+            if stage is None:
+                # A change that says no stage (a hub that does not yet) keeps
+                # the stage last known: progress is still progress.
+                last = [s for s in self.samples if s.stage not in TERMINAL]
+                if not last:
+                    return
+                stage = last[-1].stage
+            self._read(Sample(seen_at, stage, _progress_of(job), source))
             return
         self.finished_at = (
             parse_time(job.get('finished_at')) or self.finished_at or seen_at
         )
         self._read(
-            Sample(self.finished_at, self.outcome, _progress_of(job)), final=True
+            Sample(self.finished_at, self.outcome, _progress_of(job), source),
+            final=True,
         )
 
     def _read(self, sample: Sample, final=False) -> None:
@@ -155,6 +167,13 @@ class JobRecord:
             sample.stage,
             sample.progress,
         ):
+            # Nothing new. The hub's own word on when it was so is better than
+            # alfred's read of it, and replaces it.
+            last = self.samples[-1]
+            if sample.source == 'events' and last.source == 'reads':
+                self.samples[-1] = Sample(
+                    min(last.at, sample.at), sample.stage, sample.progress, 'events'
+                )
             return
         self.samples.append(sample)
         self.samples.sort(key=lambda s: s.at)
@@ -180,7 +199,8 @@ class JobRecord:
             'running': self.running,
             'seconds': seconds_between(self.finished_at, self.started_at),
             'watched': self.watched,
-            'reads': len(self.samples),
+            'reads': len([s for s in self.samples if s.source == 'reads']),
+            'events': len([s for s in self.samples if s.source == 'events']),
         }
 
 
@@ -214,6 +234,7 @@ def stages(record: JobRecord) -> List[Dict[str, Any]]:
                 'last_seen': None,
                 'until': first,
                 'reads': 0,
+                'basis': None,
             }
         )
     for index, run in enumerate(runs):
@@ -225,6 +246,7 @@ def stages(record: JobRecord) -> List[Dict[str, Any]]:
                 'last_seen': run[-1].at,
                 'until': later,
                 'reads': len(run),
+                'basis': 'events' if run[0].source == 'events' else 'reads',
             }
         )
     out = []
@@ -237,6 +259,7 @@ def stages(record: JobRecord) -> List[Dict[str, Any]]:
                 'seconds': seconds_between(span['until'], span['from']),
                 'unwatched_seconds': seconds_between(span['until'], span['last_seen']),
                 'reads': span['reads'],
+                'basis': span['basis'],
                 '_from': span['from'],
             }
         )
@@ -379,13 +402,26 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
         for position in ('before', 'during', 'after', 'unknown')
     }
     counts['excluded_other_site'] = other_site
+    basis = time_basis([e for e in ordered if e['position'] == 'during'])
     return {
         'format': TIMELINE_FORMAT,
         'job': record.summary(),
         'stages': [_without_private(span) for span in spans],
         'entries': ordered,
         'counts': counts,
-        'notes': _notes(record, counts),
+        'time_basis': basis,
+        'notes': _notes(record, counts, basis),
+    }
+
+
+def time_basis(entries: List[dict]) -> Dict[str, int]:
+    """How many of `entries` rest on each kind of time: `captured` (a camera's
+    frame, kept when it was taken), `filed` (a picture put there by a person:
+    when it was filed) and `file_modified` (a library file: when it was last
+    written). The line-up is only as good as these."""
+    return {
+        basis: sum(1 for e in entries if e['time_basis'] == basis)
+        for basis in ('captured', 'filed', 'file_modified')
     }
 
 
@@ -393,7 +429,9 @@ def _without_private(span: dict) -> dict:
     return {k: v for k, v in span.items() if not k.startswith('_')}
 
 
-def _notes(record: JobRecord, counts: Dict[str, int]) -> List[str]:
+def _notes(
+    record: JobRecord, counts: Dict[str, int], basis: Dict[str, int]
+) -> List[str]:
     notes = [NOTE]
     if record.started_at is None:
         notes.append(
@@ -410,6 +448,12 @@ def _notes(record: JobRecord, counts: Dict[str, int]) -> List[str]:
         notes.append(
             f"{counts['before']} fall before the job and {counts['after']} after it, "
             'and are not counted in it.'
+        )
+    filed = basis['filed'] + basis['file_modified']
+    if filed:
+        notes.append(
+            f"{filed} of the {sum(basis.values())} in the job rest on a file's "
+            'time, not on when a camera took them.'
         )
     if record.running:
         notes.append('The job is still running: its last stage has no end yet.')
@@ -438,6 +482,7 @@ def report(
         'stages': per_stage[:STAGES_MOST],
         'stages_total': len(per_stage),
         'pictures': lined['counts'],
+        'time_basis': lined['time_basis'],
         'gap_seconds': gap_seconds,
         'gaps': gaps[:GAPS_MOST],
         'gaps_total': len(gaps),

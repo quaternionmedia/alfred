@@ -157,6 +157,112 @@ def _seconds(count):
     return timedelta(seconds=count)
 
 
+class TestWhatEachStageRestsOn:
+    """The hub says a stage change on its stream; where it does not, alfred's
+    reads of the job say it. Each stage says which it rests on."""
+
+    def by_events(self):
+        record = JobRecord(JOB_ID)
+        for clock, stage, progress in SAMPLES:
+            record.see(job(stage, progress), parse_time(at(clock)), 'events')
+        record.see(ended(), parse_time(ENDED_AT), 'events')
+        return record
+
+    def test_reads_alone_are_said_to_be_reads(self):
+        assert {s['basis'] for s in stages(watched())} == {'reads'}
+
+    def test_a_stage_the_hub_said_is_said_to_be_events(self):
+        assert [s['basis'] for s in stages(self.by_events())] == ['events'] * 4
+
+    def test_each_stage_says_its_own(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('starting'), parse_time(at('20:00:00')), 'events')
+        record.see(job('heating'), parse_time(at('20:00:10')), 'reads')
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')), 'events')
+        record.see(ended(), parse_time(ENDED_AT), 'reads')
+        assert [(s['stage'], s['basis']) for s in stages(record)] == [
+            ('starting', 'events'),
+            ('heating', 'reads'),
+            ('printing', 'events'),
+        ]
+
+    def test_the_hub_s_word_replaces_a_read_of_the_same_thing_at_the_earlier_time(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:05')), 'reads')
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')), 'events')
+        [only] = record.samples
+        assert (only.source, only.at.isoformat()[11:19]) == ('events', '20:03:00')
+
+    def test_a_read_after_an_event_does_not_displace_it(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')), 'events')
+        record.see(job('printing', 0.1), parse_time(at('20:03:05')), 'reads')
+        assert [(s.source, s.at.isoformat()[11:19]) for s in record.samples] == [
+            ('events', '20:03:00')
+        ]
+
+    def test_an_event_that_names_no_stage_keeps_the_last_known(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('printing', 0.1), parse_time(at('20:03:00')), 'events')
+        silent = job('printing', 0.4)
+        silent['detail'] = {}
+        record.see(silent, parse_time(at('20:10:00')), 'events')
+        assert [(s.stage, s.progress) for s in record.samples] == [
+            ('printing', 0.1),
+            ('printing', 0.4),
+        ]
+
+    def test_one_that_names_none_before_any_is_known_says_nothing(self):
+        record = JobRecord(JOB_ID)
+        silent = job('printing', 0.4)
+        silent['detail'] = {}
+        record.see(silent, parse_time(at('20:10:00')), 'events')
+        assert record.samples == []
+
+    def test_the_summary_counts_each_kind_of_read(self):
+        record = JobRecord(JOB_ID)
+        record.see(job('starting'), parse_time(at('20:00:00')), 'events')
+        record.see(job('printing', 0.9), parse_time(at('20:25:00')), 'reads')
+        summary = record.summary()
+        assert (summary['events'], summary['reads']) == (1, 1)
+
+    def test_the_timeline_and_the_report_carry_it(self):
+        made = report(self.by_events(), pictures_from(PICTURES))
+        assert {s['basis'] for s in made['stages']} == {'events'}
+
+
+class TestTheTimeBasis:
+    """A picture's time in the hub is its file's: a reader is told how much of
+    the line-up rests on which."""
+
+    def test_the_report_counts_what_each_picture_in_the_job_rests_on(self):
+        made = report(watched(), pictures_from(PICTURES))
+        assert made['time_basis'] == {'captured': 5, 'filed': 1, 'file_modified': 0}
+
+    def test_pictures_outside_the_job_are_not_counted(self):
+        made = report(
+            watched(), pictures_from([picture('19:55:00'), picture('20:40:00')])
+        )
+        assert made['time_basis'] == {'captured': 0, 'filed': 0, 'file_modified': 0}
+
+    def test_a_clip_adds_to_the_files_time(self):
+        clip = clip_from_file('videos/a.mp4', parse_time(at('20:10:00')), None)
+        made = report(watched(), pictures_from(PICTURES) + [clip])
+        assert made['time_basis']['file_modified'] == 1
+
+    def test_it_says_in_words_how_many_rest_on_a_file_s_time(self):
+        notes = report(watched(), pictures_from(PICTURES))['notes']
+        assert any("1 of the 6 in the job rest on a file's time" in n for n in notes)
+
+    def test_nothing_is_said_when_every_one_is_a_capture(self):
+        only = [p for p in PICTURES if p['kept'] == 'capture']
+        notes = report(watched(), pictures_from(only))['notes']
+        assert not any("rest on a file's time" in n for n in notes)
+
+    def test_the_timeline_says_it_too(self):
+        assert timeline(watched(), pictures_from(PICTURES))['time_basis']['filed'] == 1
+
+
 class TestTheTimeline:
     def lined(self):
         return timeline(watched(), pictures_from(PICTURES))
