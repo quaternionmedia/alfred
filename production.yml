@@ -30,6 +30,7 @@ x-alfred-settings: &alfred-settings
   ALFRED_AUDIO_ENGINE_TIMEOUT:
   # apothecary's hub, for alfred to watch a job; docs/workshop.md.
   ALFRED_WORKSHOP_URL:
+  ALFRED_WORKSHOP_TOKEN:
   ALFRED_WORKSHOP_TIMEOUT:
   ALFRED_WORKSHOP_POLL:
 

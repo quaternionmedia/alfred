@@ -44,6 +44,9 @@ MEMBER = 'alfred'
 # What the hub's change events and observations are formatted as.
 CHANGE_FORMAT = 'apothecary.surface-change/1'
 
+# How the hub's per-member secret is sent: a bearer token, on an observation.
+TOKEN_HEADER = 'Authorization'
+
 # The largest body the hub keeps in one observation, in bytes.
 BODY_MOST = 16 * 1024
 
@@ -265,12 +268,16 @@ class HttpTransport:
         self.url = url.rstrip('/')
         self.timeout = timeout
 
-    def request(self, method, path, params=None, body=None):
+    def request(self, method, path, params=None, body=None, headers=None):
         import httpx
 
         with httpx.Client(timeout=self.timeout, trust_env=False) as client:
             res = client.request(
-                method, self.url + path, params=params or None, json=body
+                method,
+                self.url + path,
+                params=params or None,
+                json=body,
+                headers=headers or None,
             )
         try:
             answer = res.json()
@@ -298,6 +305,9 @@ def transport():
 
 
 def _line(text) -> str:
+    token = config.WORKSHOP_TOKEN
+    if token:
+        text = str(text).replace(token, '…')
     lines = str(text).strip().splitlines()
     line = lines[0].strip() if lines else ''
     where = describe()
@@ -323,13 +333,13 @@ def _guard(method, path, params):
         raise NoWorkshop(reason)
 
 
-def _call(method, path, params=None, body=None):
+def _call(method, path, params=None, body=None, headers=None):
     """`method path`, answered as (status, parsed JSON or None). The one place a
     request to the hub is made, and it blocks. Only what `allowed` names is
     sent; a transport's own failure is a `WorkshopFailed`."""
     _guard(method, path, params)
     try:
-        return transport().request(method, path, params, body)
+        return transport().request(method, path, params, body, headers)
     except WorkshopError:
         raise
     except Exception as exc:  # noqa: BLE001 - unreachable, timed out, or worse
@@ -411,9 +421,11 @@ def observe(*, at: str, key: str, body: dict) -> dict:
     body or frame), with its reason; `ValueError` for a body over its limit."""
     if len(json.dumps(body).encode('utf-8')) > BODY_MOST:
         raise ValueError(f'an observation body is at most {BODY_MOST} bytes')
+    token = config.WORKSHOP_TOKEN
     status, answer = _call(
         'POST',
         OBSERVE_PATH,
+        headers={TOKEN_HEADER: f'Bearer {token}'} if token else None,
         body={
             'by': MEMBER,
             'at': at,
@@ -425,6 +437,17 @@ def observe(*, at: str, key: str, body: dict) -> dict:
     )
     if status == 201 and isinstance(answer, dict):
         return answer
+    if status == 401:
+        raise WorkshopRefused(
+            _line(
+                'the hub wants a token for alfred: set ALFRED_WORKSHOP_TOKEN to '
+                f"the secret in the hub's member table ({_detail(answer)})"
+                if not token
+                else "the hub did not accept alfred's ALFRED_WORKSHOP_TOKEN "
+                f'({_detail(answer)})'
+            ),
+            status,
+        )
     if status == 403:
         raise WorkshopRefused(
             _line(

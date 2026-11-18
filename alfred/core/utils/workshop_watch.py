@@ -107,7 +107,7 @@ class Watcher:
             and isinstance(body, dict)
             and isinstance(body.get('id'), str)
         ):
-            self._see(body, parse_time(event.at) or self.clock())
+            self._see(body, parse_time(event.at) or self.clock(), 'events')
             self._trim()
         elif event.surface == 'pictures' and isinstance(body, dict):
             kept, gone = body.get('kept'), body.get('forgotten')
@@ -122,9 +122,9 @@ class Watcher:
                 # A pile gathered, or a change this does not know: read them again.
                 self.stale = True
 
-    def _see(self, job: dict, seen_at: datetime) -> None:
+    def _see(self, job: dict, seen_at: datetime, source: str = 'reads') -> None:
         record = self.records.setdefault(job['id'], JobRecord(job['id']))
-        record.see(job, seen_at)
+        record.see(job, seen_at, source)
 
     def _trim(self) -> None:
         if len(self.records) <= JOBS_MOST:

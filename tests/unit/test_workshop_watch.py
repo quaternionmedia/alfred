@@ -11,7 +11,7 @@ import pytest
 
 from alfred import config
 from alfred.core.utils import workshop, workshop_watch
-from alfred.core.utils.workshop_record import parse_time
+from alfred.core.utils.workshop_record import parse_time, stages
 from alfred.core.utils.workshop_watch import ATTEMPTS, Watcher
 from tests.unit.workshop_world import (
     ENDED_AT,
@@ -311,3 +311,86 @@ class TestTheLoop:
         state = Watcher().state()
         assert (state['reachable'], state['jobs'], state['reports']) == (None, [], {})
         assert state['hub'] == URL and state['problem'] is None
+
+
+class TestStageEvents:
+    """A hub that says a stage change on its stream needs no timer: the record
+    rests on its events, and a hub that does not still has the reads."""
+
+    def watcher_told(self, text):
+        watcher = Watcher()
+        for event in events(text):
+            watcher.apply(event)
+        return watcher
+
+    def test_the_stages_rest_on_the_events_with_nothing_read(self):
+        from tests.unit.workshop_world import STAGE_STREAM
+
+        record = self.watcher_told(STAGE_STREAM).record(JOB_ID)
+        spans = stages(record)
+        assert [(s['stage'], s['seconds'], s['basis']) for s in spans] == [
+            ('starting', 10.0, 'events'),
+            ('heating', 170.0, 'events'),
+            ('printing', 1560.0, 'events'),
+            ('finishing', 60.0, 'events'),
+        ]
+        assert record.summary()['reads'] == 0
+
+    def test_progress_the_hub_says_between_stages_is_kept_without_a_new_stage(self):
+        from tests.unit.workshop_world import STAGE_STREAM
+
+        record = self.watcher_told(STAGE_STREAM).record(JOB_ID)
+        printing = stages(record)[2]
+        assert printing['reads'] == 3 and printing['unwatched_seconds'] == 540.0
+
+    def test_with_only_begin_and_end_on_the_stream_the_reads_fill_the_rest(self):
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        assert [(s['stage'], s['basis']) for s in stages(watcher.record(JOB_ID))] == [
+            ('starting', 'events'),
+            ('heating', 'reads'),
+            ('printing', 'reads'),
+            ('finishing', 'reads'),
+        ]
+
+    def test_a_read_does_not_displace_what_the_hub_said(self):
+        from tests.unit.workshop_world import STAGE_STREAM
+
+        watcher = self.watcher_told(STAGE_STREAM.split('id: 4')[0])
+        watcher.take_jobs([job('printing', 0.05)], parse_time(at('20:03:04')))
+        assert stages(watcher.record(JOB_ID))[-1]['basis'] == 'events'
+
+    def test_the_report_said_to_the_hub_carries_the_basis(self, hub):
+        from tests.unit.workshop_world import STAGE_STREAM
+
+        watcher = self.watcher_told(STAGE_STREAM)
+        watcher.take_pictures(PICTURES)
+        watcher.say_finished()
+        assert {s['basis'] for s in hub.posted[0]['body']['stages']} == {'events'}
+
+
+class TestTheTokenAndTheState:
+    SECRET = 'sekret-token-value'
+
+    def test_a_401_is_kept_with_its_status_and_reason_and_not_tried_again(
+        self, hub, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', None)
+        hub.token = self.SECRET
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        watcher.say_finished()
+        watcher.say_finished()
+        assert len(hub.headers) == 1  # said once, refused, not said again
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['status']) == ('refused', 401)
+        assert 'ALFRED_WORKSHOP_TOKEN' in said['why']
+
+    def test_the_secret_is_in_no_state_the_routes_answer(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', self.SECRET)
+        hub.token = 'a-different-secret'
+        hub.observe_detail = f'not {self.SECRET}'
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        watcher.say_finished()
+        assert self.SECRET not in repr(watcher.state())

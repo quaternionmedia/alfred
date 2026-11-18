@@ -126,6 +126,20 @@ STREAM = (
 )
 
 
+# What a hub that says a job's stage changes on its stream sends: each stage as
+# it changes, and progress between, the job as the body.
+STAGE_STREAM = (
+    'event: surfaces\ndata: {"following": ["jobs"]}\n\n'
+    + change(1, 'jobs', JOB_ID, job('starting', 0.0), '20:00:00')
+    + change(2, 'jobs', JOB_ID, job('heating', 0.0), '20:00:10')
+    + change(3, 'jobs', JOB_ID, job('printing', 0.05), '20:03:00')
+    + change(4, 'jobs', JOB_ID, job('printing', 0.35), '20:10:00')
+    + change(5, 'jobs', JOB_ID, job('printing', 0.7), '20:20:00')
+    + change(6, 'jobs', JOB_ID, job('finishing', 0.99), '20:29:00')
+    + change(7, 'jobs', JOB_ID, ended(), '20:30:00')
+)
+
+
 class StubHub:
     """The hub, from memory: answers `request` and `stream` as `HttpTransport`
     does, and keeps every request it was asked."""
@@ -136,13 +150,23 @@ class StubHub:
         self.observed = []
         self.stream_text = STREAM
         self.observe_status = 201
+        self.token = None  # when set, an observation must carry it
+        self.headers = []
+        self.sent_with = []
         self.observe_detail = 'no'
         self.requests = []
         self.posted = []
 
-    def request(self, method, path, params=None, body=None):
+    def request(self, method, path, params=None, body=None, headers=None):
         self.requests.append((method, path, dict(params or {})))
+        self.sent_with.append((method, dict(headers or {})))
         if method == 'POST':
+            self.headers.append(dict(headers or {}))
+            if (
+                self.token
+                and (headers or {}).get('Authorization') != f'Bearer {self.token}'
+            ):
+                return 401, {'detail': 'a member token is needed'}
             self.posted.append(body)
             if self.observe_status == 201:
                 return 201, {'format': 'apothecary.contributed/1', **body}

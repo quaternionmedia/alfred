@@ -239,6 +239,75 @@ class TestObserving:
         assert hub.requests == []
 
 
+class TestTheMemberToken:
+    SECRET = 'sekret-token-value'
+    BODY = {'job': JOB_ID}
+
+    def say(self):
+        return workshop.observe(
+            at='2026-11-16T20:30:00+00:00', key=JOB_ID, body=self.BODY
+        )
+
+    def test_it_is_sent_as_a_bearer_token_when_set(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', self.SECRET)
+        hub.token = self.SECRET
+        self.say()
+        assert hub.headers == [{'Authorization': f'Bearer {self.SECRET}'}]
+
+    def test_nothing_is_sent_when_it_is_not_set(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', None)
+        self.say()
+        assert hub.headers == [{}]
+
+    def test_it_goes_with_the_observation_and_with_nothing_else(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', self.SECRET)
+        hub.jobs, hub.pictures = [job()], PICTURES
+        workshop.read_jobs()
+        workshop.read_pictures()
+        workshop.read_observed()
+        list(workshop.follow(['jobs'], 5))
+        hub.token = self.SECRET
+        self.say()
+        carried = [m for m, headers in hub.sent_with if headers]
+        assert carried == ['POST']
+
+    def test_a_hub_that_wants_one_says_so_and_how_to_give_it(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', None)
+        hub.token = self.SECRET
+        with pytest.raises(workshop.WorkshopRefused) as seen:
+            self.say()
+        assert seen.value.status == 401
+        assert 'ALFRED_WORKSHOP_TOKEN' in str(seen.value)
+
+    def test_a_hub_that_does_not_accept_the_one_given_says_so(self, hub, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', 'the-wrong-one')
+        hub.token = self.SECRET
+        with pytest.raises(workshop.WorkshopRefused) as seen:
+            self.say()
+        assert (seen.value.status, 'did not accept' in str(seen.value)) == (401, True)
+        assert 'the-wrong-one' not in str(seen.value)
+
+    def test_it_is_never_shown_even_where_a_hub_or_a_transport_echoes_it(
+        self, hub, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'WORKSHOP_TOKEN', self.SECRET)
+        hub.observe_status, hub.observe_detail = 500, f'broke with {self.SECRET}'
+        with pytest.raises(workshop.WorkshopFailed) as seen:
+            self.say()
+        assert self.SECRET not in str(seen.value)
+
+        class Echo:
+            def request(self, *args, **kwargs):
+                raise ConnectionError('refused for Bearer sekret-token-value')
+
+        monkeypatch.setattr(workshop, 'transport', Echo)
+        with pytest.raises(workshop.WorkshopFailed) as seen:
+            workshop.read_jobs()
+        assert self.SECRET not in str(seen.value)
+        assert self.SECRET not in repr(workshop.status())
+        assert self.SECRET not in str(workshop.describe())
+
+
 class TestOnlyTheseRequests:
     """The adapter reads surfaces and says one thing. Never a machine."""
 

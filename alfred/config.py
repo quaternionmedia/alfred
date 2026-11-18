@@ -296,6 +296,10 @@ AUDIO_ENGINE_CONTRACT = resolve_audio_engine_contract(environ)
 # Unset: alfred watches nothing. See docs/workshop.md.
 WORKSHOP_URL = (environ.get('ALFRED_WORKSHOP_URL') or '').strip() or None
 
+# The hub's per-member secret, from its table, sent with what alfred says back
+# (`utils.workshop.observe`). Never shown, logged or answered. Unset: sent none.
+WORKSHOP_TOKEN = (environ.get('ALFRED_WORKSHOP_TOKEN') or '').strip() or None
+
 # Seconds one request to the hub may take.
 WORKSHOP_TIMEOUT = resolve_seconds(environ, 'ALFRED_WORKSHOP_TIMEOUT', 10)
 
