@@ -26,10 +26,15 @@ machine `http://127.0.0.1:6283`. Unset, alfred watches nothing and `GET
 /workshop` says so. In the dev stack's container, the host is
 `host.docker.internal`, as for [the audio engine](configuration.md#docker-hosts-and-joe).
 
-The hub must name alfred as a member of its family, or it answers 403 to what
-alfred says back (alfred still reads, and the state says why it was refused).
-apothecary's hub keeps its members in its `family.json`; its own
-documentation says how.
+The hub must name alfred as a member of its family and hold a token for it, or
+it refuses what alfred says back (alfred still reads, and the state says why it
+was refused: 403 for a name the hub's table does not hold, 401 for a missing or
+wrong token). On the real hub its owner makes the token with
+`apothecary family token alfred`, which shows it once; `ALFRED_WORKSHOP_TOKEN`
+is that value. It is sent as `Authorization: Bearer <token>` on the one
+observation and on nothing else, and alfred never shows, logs or answers it.
+`apothecary serve --simulated` seeds its own table with alfred and the
+published test token `simulated-alfred-token`, for trying alfred against it.
 
 | Setting | |
 |---|---|
@@ -42,6 +47,17 @@ The watcher runs on a thread of each api process. What it saw of each job is
 kept in the database (see [What is kept](#what-is-kept)), so more than one
 process agrees and a restart loses nothing. [Configuration](configuration.md)
 lists the settings.
+
+## Trying it against the simulated hub
+
+`apothecary serve --simulated --port 6292`, from an apothecary checkout, is a
+hub with simulated machines on a state folder of its own. Point alfred at it
+with `ALFRED_WORKSHOP_URL=http://127.0.0.1:6292` and
+`ALFRED_WORKSHOP_TOKEN=simulated-alfred-token`, send a simulated print through
+its API, and keep a picture or two during it. The trial that does this, and
+checks what alfred made of it, is `tests/family/test_workshop_hub.py`; it runs
+where `ALFRED_FAMILY_APOTHECARY` names that checkout (with a `.venv` of its own)
+and is skipped, saying so, where it does not.
 
 ## What alfred knows of a job
 
@@ -80,6 +96,22 @@ Because that time is a file's, the timeline and the report count how many of the
 pictures in the job rest on each kind (`time_basis`: `captured`, `filed`,
 `file_modified`), and a note says how many rest on a file's time, not a
 camera's: that is how much to trust the line-up.
+
+## The page
+
+`/#!/workshop` (signed in, as every view outside the editor) is the workshop in
+the browser. It reads `GET /workshop` and lists the jobs alfred knows, running
+first and then the newest, with what was said to the hub of each. Choosing one
+draws its timeline as a strip: the stages along it, each marked as read from the
+hub's events or from alfred's reads, time nobody read hatched; a mark for each
+picture in the job, where it falls, saying the stage and progress at that moment
+when it is pointed at; and the stretches with no picture as hatched gaps. The
+pictures before the job, after it and with no time are listed beside the strip,
+not drawn in it. The report is beside the strip: each stage's time and
+pictures, the counts, what the times rest on, the gaps and the notes. The page
+computes nothing the server has not: it only sizes what the routes below
+answer, and asks for nothing else of the workshop. It is not in the editor's
+Panels menu, and the editor's layout is as it was.
 
 ## Routes
 

@@ -6,15 +6,18 @@ reason, everywhere else. It starts that checkout's `serve --simulated` as a
 child process on its own port (6292 unless `ALFRED_FAMILY_APOTHECARY_PORT`
 says another, and never 6283, 6289 or anything but loopback), in a state
 folder, a home folder and a picture folder made for the run and deleted after,
-lists alfred as a member of its hub in that state folder's `family.json`, and
-stops it when the run ends. The checkout is only read: no bytecode is written
+and stops it when the run ends. The simulated server seeds its own family table
+with alfred and the published test token `simulated-alfred-token`
+(apothecary's docs/surfaces.md), so the table is not written here. The checkout is only read: no bytecode is written
 into it and nothing is installed.
 
 What it holds, with a real hub in place of `workshop_world.StubHub`: the
 adapter's requests are answered as the hub answers them; a simulated print is
 a job the watcher sees begin, run and end; the pictures kept during it are
-placed in it; the one observation is answered 201 and is on `GET
-/surfaces/contributed`; and a hub whose table does not list alfred answers 403.
+placed in it; the stage changes the hub says on its stream are taken as events;
+the one observation, sent with the member token, is answered 201 and is on `GET
+/surfaces/contributed`; and the hub answers 401 to no token or a wrong one and
+403 to a name its table does not hold.
 """
 
 import base64
@@ -59,6 +62,9 @@ GCODE = (
 )
 PRINTER = '/dev/ttyFAKE1'
 
+# The token the simulated hub seeds for alfred: published, for trying it.
+TOKEN = 'simulated-alfred-token'
+
 
 def listening(port):
     with socket.socket() as probe:
@@ -75,8 +81,6 @@ def hub(tmp_path_factory):
     cache = root / 'cache'
     state = cache / 'simulated' / 'state'
     state.mkdir(parents=True)
-    table = state / 'family.json'
-    table.write_text('{"pull": ["alfred"]}', encoding='utf-8')
     (root / 'home').mkdir()
     (root / 'cwd').mkdir()
     log = (root / 'server.log').open('w')
@@ -114,7 +118,7 @@ def hub(tmp_path_factory):
                 time.sleep(0.5)
         else:
             pytest.fail('apothecary did not answer in two minutes')
-        yield {'base': base, 'table': table}
+        yield {'base': base}
     finally:
         server.terminate()
         try:
@@ -145,9 +149,8 @@ def watching(hub, monkeypatch):
     Recording.seen = []
     monkeypatch.setattr(config, 'WORKSHOP_URL', hub['base'])
     monkeypatch.setattr(config, 'WORKSHOP_POLL', 1)
-    monkeypatch.setattr(config, 'WORKSHOP_TOKEN', None)
+    monkeypatch.setattr(config, 'WORKSHOP_TOKEN', TOKEN)
     monkeypatch.setattr(workshop, 'transport', lambda: Recording(hub['base'], 10))
-    hub['table'].write_text('{"pull": ["alfred"]}', encoding='utf-8')
     return hub
 
 
@@ -213,6 +216,10 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     record = watcher.record(job_id)
     assert (record.outcome, record.kind, record.site) == ('done', 'print', 'garage')
     assert record.watched, 'alfred read the job while it ran'
+    # The hub says each stage change on its stream: the stage rests on that.
+    assert {s['basis'] for s in timeline(record, [])['stages'] if s['stage']} == {
+        'events'
+    }
 
     seen = timeline(record, watcher.things())
     # The simulated server keeps pictures of its own (a whiteboard); these four
@@ -248,14 +255,29 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     }, asked
 
 
-def test_a_hub_that_does_not_list_alfred_answers_403(watching):
-    watching['table'].write_text('{"pull": ["someone-else"]}', encoding='utf-8')
+def say():
+    return workshop.observe(
+        at='2026-11-18T12:00:00+00:00', key='no-such-job', body={'format': 'x'}
+    )
+
+
+def test_the_member_token_is_what_the_hub_asks_for(watching, monkeypatch):
+    assert say()['by'] == 'alfred'  # 201, with the token
+    monkeypatch.setattr(config, 'WORKSHOP_TOKEN', None)
     with pytest.raises(workshop.WorkshopRefused) as seen:
-        workshop.observe(
-            at='2026-11-18T12:00:00+00:00', key='no-such-job', body={'format': 'x'}
-        )
+        say()
+    assert seen.value.status == 401 and 'ALFRED_WORKSHOP_TOKEN' in str(seen.value)
+    monkeypatch.setattr(config, 'WORKSHOP_TOKEN', 'simulated-joe-token')
+    with pytest.raises(workshop.WorkshopRefused) as seen:
+        say()
+    assert seen.value.status == 401 and 'simulated-joe-token' not in str(seen.value)
+
+
+def test_a_name_the_hub_does_not_hold_is_403(watching, monkeypatch):
+    monkeypatch.setattr(workshop, 'MEMBER', 'someone-else')
+    with pytest.raises(workshop.WorkshopRefused) as seen:
+        say()
     assert seen.value.status == 403
-    assert "member table does not name 'alfred'" in str(seen.value)
 
 
 def test_the_stream_is_read_as_the_hub_sends_it(watching):
