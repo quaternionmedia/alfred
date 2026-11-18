@@ -35,6 +35,7 @@ documentation says how.
 |---|---|
 | `ALFRED_WORKSHOP_URL` | the hub's base address |
 | `ALFRED_WORKSHOP_POLL` | seconds between alfred's reads of the jobs |
+| `ALFRED_WORKSHOP_TOKEN` | the secret the hub's member table gives alfred, sent as a bearer token with what alfred says back, never shown |
 | `ALFRED_WORKSHOP_TIMEOUT` | seconds one request may take |
 
 The watcher runs on a thread of each api process. What it saw of each job is
@@ -52,7 +53,14 @@ every `ALFRED_WORKSHOP_POLL` seconds while it watches, and a *stage* is what
 those reads showed: it runs from the first read that showed it to the first read
 that showed another.
 
-- A stage shorter than the poll can be missed.
+- **Where the hub says each stage change on its stream** (a `jobs` change with
+  the job as its body, on each stage change and at a bounded rate for progress),
+  alfred takes the stage from the event, at the hub's own time, and needs no
+  timer for it. Each stage says which it rests on: `basis` is `events` or
+  `reads`. The reads of `GET /surfaces/jobs` stay, as the fallback where the
+  stream says only that a job began and ended, and fill any stage no event
+  named. A change that names no stage keeps the stage last known.
+- A stage shorter than the poll can be missed, where it rests on reads.
 - Each stage carries `unwatched_seconds`, how long after the last read that
   showed it it stays in question, rather than a guess.
 - A job alfred was not reading while it ran has no stages between begin and
@@ -68,6 +76,11 @@ there, which may be later than when it was taken (`filed`). A picture with no
 readable time, or a time with no zone, is `unknown`: it is placed nowhere and
 no time is made up for it.
 
+Because that time is a file's, the timeline and the report count how many of the
+pictures in the job rest on each kind (`time_basis`: `captured`, `filed`,
+`file_modified`), and a note says how many rest on a file's time, not a
+camera's: that is how much to trust the line-up.
+
 ## Routes
 
 Seen by anyone signed in, as the media library is: the workshop belongs to the
@@ -78,7 +91,8 @@ watcher holds; none is stored.
 |---|---|
 | `GET /workshop` | whether a hub is configured and answers, the stream, how many changes were missed, the jobs alfred has been told of (running first, then the newest) and what it said back about each finished one |
 | `GET /workshop/jobs/{id}/timeline` | the job's stages and every picture in time order, with its place against the job and the stage and progress it stands at |
-| `GET /workshop/jobs/{id}/report` | the stages with their durations and pictures, counts, and the gaps with no picture |
+| `GET /workshop/jobs/{id}/report` | the stages with their durations and pictures, counts, what the pictures' times rest on, and the gaps with no picture |
+| `GET /workshop/jobs/{id}/timelapse` | the job's pictures as an edit: [A timelapse](#a-timelapse) |
 
 `GET /workshop/jobs/{id}/timeline` and `.../report` answer 503
 `workshop_missing` with no hub, and 404 `not_found` for a job alfred was not
@@ -149,8 +163,10 @@ When a job it saw run has ended, alfred posts one observation to the hub: `by:
 the job's end, and the report as its body, under the hub's 16 KB. An
 observation says what the record shows, never what it means about the print.
 
-The hub answers 403 if it does not list alfred as a member, 404 for an unknown
-surface and 422 for a body or frame it refuses. alfred does not say it again;
+The hub answers 401 if it wants alfred's member token and was not given one (or
+the wrong one: `ALFRED_WORKSHOP_TOKEN`), 403 if it does not list alfred as a
+member, 404 for an unknown surface and 422 for a body or frame it refuses.
+alfred does not say it again;
 `GET /workshop` gives each job's `reports` entry with the status and the hub's
 reason. A request that did not arrive is tried three times. What alfred said
 earlier is read from the hub when the watcher starts, so a restart does not say
@@ -159,16 +175,35 @@ saw, and is not reported.
 
 ## A timelapse
 
-A timelapse is an edit alfred's project model can hold: a project whose clips
-are the timeline's pictures in order, each an image shown for a few seconds,
-rendered as any project is. It is not built here, for what it needs:
+`GET /workshop/jobs/{id}/timelapse` answers an edit alfred's project model can
+hold: an `edl` with one `image` clip for each picture taken *during* the job, in
+time order, each starting `seconds_each` (default 0.5) after the one before,
+naming the picture at the hub (`<hub>/photos/pictures/file?path=…`). It is a
+project's `edl` to save with `POST /project`, or to render with `POST /render`
+as it stands. alfred creates and renders nothing for you, and does no media work
+to make it: it is names and times.
 
-- Each picture must be a file alfred's renderer can open: a name in alfred's
-  media library, or a URL on a host `ALFRED_REMOTE_MEDIA_HOSTS` lists. The
-  pictures are in apothecary's picture folder, and alfred holds none of them. A
-  copy into the library, or apothecary's picture file route (`GET
-  /photos/pictures/file`) reachable by the renderer on an allowed host, has to
-  come first, and the render runs in otto, in the renderer's container, which
-  may not reach the hub's loopback address.
-- A decision on which pictures count (those `during` the job, and from which
-  cameras), and how long each is shown.
+`renderable` says whether this server would take it as it is, and `problems`
+why not. A render fetches each picture by URL, so the render has to be able to
+reach it:
+
+- **The hub's host must be allowed.** Set `ALFRED_REMOTE_MEDIA_HOSTS` to the
+  hub's host (`127.0.0.1` for apothecary on this machine). That setting lets
+  otto fetch from that host for any clip anyone sends, so set it knowing what
+  else the host serves; apothecary answers its own machine only.
+- **The renderer has to reach the hub.** Rendering happens in otto, in the
+  renderer's process or container. A hub on this machine's loopback is not the
+  container's loopback, and apothecary refuses a request that does not come
+  from its own machine (`apothecary/stays_local.py`), so a containerised
+  renderer is refused. The pictures would have to be copied into alfred's media
+  library as `videos/<file>`, which alfred does not do: it would be a write into
+  the library from another system's files, with its own rules for names and
+  size. Until then, a render run on the host itself, outside a container, can take
+  the edit as it is.
+- **Which pictures count** is the timeline's rule: those whose time falls in
+  the job, from the job's site's cameras and from no camera. A person may want
+  one camera's alone, which the route does not ask for.
+
+Clips from alfred's own library, and a timelapse that is saved or rendered by
+the route itself, are not built.
+

@@ -526,3 +526,64 @@ def test_the_fold_imports_no_media_library():
         'itertools',
         'typing',
     }, imported
+
+
+class TestTheTimelapse:
+    """A timelapse is an edit: image clips naming the pictures taken in the
+    job, in order. Nothing is opened or encoded."""
+
+    def entries(self):
+        return timeline(watched(), pictures_from(PICTURES))['entries']
+
+    def made(self, each=0.5):
+        return record_module.timelapse(
+            self.entries(), lambda path: f'http://hub/{path}', each
+        )
+
+    def test_one_image_clip_for_each_picture_taken_during_the_job_in_order(self):
+        made = self.made()
+        names = [c['name'] for c in made['edl']['clips']]
+        assert names == [
+            'http://hub/captures/20261116T200200.000-garage--camera_1.png',
+            'http://hub/captures/20261116T200500.000-garage--camera_1.png',
+            'http://hub/captures/20261116T201200.000-garage--camera_1.png',
+            'http://hub/uploads/bench-upload.jpg',
+            'http://hub/captures/20261116T202100.000-garage--camera_1.png',
+            'http://hub/captures/20261116T202930.000-garage--camera_1.png',
+        ]
+
+    def test_the_pictures_outside_the_job_and_the_one_with_no_time_are_left_out(self):
+        names = ' '.join(c['name'] for c in self.made()['edl']['clips'])
+        assert (
+            '195500' not in names and '204000' not in names and 'no-time' not in names
+        )
+
+    def test_each_is_shown_for_so_long_after_the_one_before(self):
+        clips = self.made(2)['edl']['clips']
+        assert [(c['type'], c['start'], c['duration']) for c in clips] == [
+            ('image', 0.0, 2),
+            ('image', 2.0, 2),
+            ('image', 4.0, 2),
+            ('image', 6.0, 2),
+            ('image', 8.0, 2),
+            ('image', 10.0, 2),
+        ]
+        assert self.made(2)['seconds'] == 12.0 and self.made(2)['pictures'] == 6
+
+    def test_a_clip_of_alfred_s_own_is_not_a_picture_of_the_job(self):
+        clip = clip_from_file('videos/a.mp4', parse_time(at('20:10:00')), 3.0)
+        lined = timeline(watched(), pictures_from(PICTURES) + [clip])['entries']
+        made = record_module.timelapse(lined, lambda path: path)
+        assert 'videos/a.mp4' not in [c['name'] for c in made['edl']['clips']]
+
+    def test_a_job_with_no_picture_in_it_is_an_edit_with_no_clips(self):
+        made = record_module.timelapse(
+            timeline(watched(), [])['entries'], lambda path: path
+        )
+        assert made['edl'] == {'clips': []} and made['pictures'] == 0
+
+    def test_it_is_the_shape_alfred_s_project_model_holds(self):
+        from otto.models import Edl
+
+        edl = Edl(**self.made()['edl'])
+        assert [c.type for c in edl.clips] == ['image'] * 6

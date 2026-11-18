@@ -32,7 +32,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from itertools import pairwise
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 TIMELINE_FORMAT = 'alfred.job-timeline/1'
 REPORT_FORMAT = 'alfred.job-report/1'
@@ -596,6 +596,48 @@ def _gaps(record: JobRecord, during: List[dict], limit: float) -> List[dict]:
                 }
             )
     return found
+
+
+TIMELAPSE_FORMAT = 'alfred.job-timelapse/1'
+
+# How long each picture of a timelapse is shown, in seconds, unless asked.
+SECONDS_EACH = 0.5
+
+
+def timelapse(
+    timeline_entries: List[dict],
+    picture_url: Callable[[str], str],
+    seconds_each: float = SECONDS_EACH,
+) -> Dict[str, Any]:
+    """An edit alfred's project model holds, made from a timeline: one image
+    clip for each picture taken *during* the job, in time order, each shown
+    `seconds_each` seconds after the one before. `picture_url` says where a
+    picture (by its `path` at the hub) can be fetched from.
+
+    It names media and times, nothing more: no file is opened and nothing is
+    encoded here. The pictures stay where the hub keeps them; a render fetches
+    each from the URL (a remote media host the server must allow).
+    """
+    pictures = [
+        e
+        for e in timeline_entries
+        if e['kind'] == 'picture' and e['position'] == 'during' and e['path']
+    ]
+    clips = [
+        {
+            'type': 'image',
+            'name': picture_url(e['path']),
+            'start': round(index * seconds_each, 3),
+            'duration': seconds_each,
+        }
+        for index, e in enumerate(pictures)
+    ]
+    return {
+        'format': TIMELAPSE_FORMAT,
+        'edl': {'clips': clips},
+        'pictures': len(clips),
+        'seconds': round(len(clips) * seconds_each, 3),
+    }
 
 
 def fit(body: Dict[str, Any], most: int) -> Dict[str, Any]:

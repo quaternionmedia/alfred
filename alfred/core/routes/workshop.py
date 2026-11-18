@@ -16,15 +16,30 @@ alfred only reads the hub and says what it found; it sends no machine command.
 
 import os
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query
+from otto.models import Edl
 
 from alfred import config
 
 from ..errors import Code, Refusal
 from ..utils import workshop, workshop_watch
-from ..utils.media import LIBRARY_PREFIX, library_file
-from ..utils.workshop_record import GAP_SECONDS, clip_from_file, report, timeline
+from ..utils.media import (
+    LIBRARY_PREFIX,
+    MediaNameError,
+    RefusedEdl,
+    check_edl,
+    library_file,
+)
+from ..utils.workshop_record import (
+    GAP_SECONDS,
+    SECONDS_EACH,
+    clip_from_file,
+    report,
+    timelapse,
+    timeline,
+)
 from .media import describe_library
 
 workshopAPI = APIRouter()
@@ -133,3 +148,54 @@ def jobReport(
     watcher, record = watched_job(job_id)
     things = watcher.things() + (library_clips(record) if library else [])
     return report(record, things, gap_seconds)
+
+
+PICTURE_ROUTE = '/photos/pictures/file'
+
+
+def hub_picture(path: str) -> str:
+    """Where the hub serves a picture of its own, by the path it lists it by."""
+    return f"{workshop.describe()}{PICTURE_ROUTE}?path={quote(path, safe='/')}"
+
+
+@workshopAPI.get(
+    '/workshop/jobs/{job_id}/timelapse',
+    responses={
+        404: {'description': 'the workshop has told alfred of no such job'},
+        503: {'description': 'no workshop is configured, and why'},
+    },
+)
+def jobTimelapse(
+    job_id: str,
+    seconds_each: float = Query(SECONDS_EACH, gt=0, le=60),
+):
+    """# A job's timelapse, as an edit
+
+    A timeline to save as a project, or to render: one `image` clip for each
+    picture taken during the job, in time order, each shown `seconds_each`
+    seconds after the one before, naming the picture at the hub. Nothing is
+    created or rendered here, and no media is opened.
+
+    `renderable` says whether this server would take it as it stands, and
+    `problems` why not: the hub's address must be a host in
+    `ALFRED_REMOTE_MEDIA_HOSTS`, as any media fetched by URL must be.
+    docs/workshop.md says what else a render needs.
+    """
+    watcher, record = watched_job(job_id)
+    lined = timeline(record, watcher.things())
+    made = timelapse(lined['entries'], hub_picture, seconds_each)
+    problems = []
+    if not made['edl']['clips']:
+        problems.append('no picture was taken during the job')
+    else:
+        try:
+            check_edl(Edl(**made['edl']), set())
+        except (RefusedEdl, MediaNameError) as exc:
+            problems.append(str(exc))
+    return {
+        **made,
+        'name': f'Timelapse of {record.part or record.id}',
+        'job': lined['job'],
+        'renderable': not problems,
+        'problems': problems,
+    }

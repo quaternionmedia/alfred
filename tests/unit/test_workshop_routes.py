@@ -31,6 +31,7 @@ INVENTORY = {
     ('GET', '/workshop'),
     ('GET', '/workshop/jobs/{job_id}/timeline'),
     ('GET', '/workshop/jobs/{job_id}/report'),
+    ('GET', '/workshop/jobs/{job_id}/timelapse'),
 }
 
 
@@ -207,3 +208,59 @@ class TestTheReport:
             client.get(f'/workshop/jobs/{JOB_ID}/report?gap_seconds=0').status_code
             == 422
         )
+
+
+class TestTheTimelapse:
+    def lapse(self, client, **params):
+        return client.get(f'/workshop/jobs/{JOB_ID}/timelapse', params=params)
+
+    def test_the_pictures_taken_in_the_job_as_image_clips_at_the_hub(
+        self, client, watcher
+    ):
+        watched_job(watcher)
+        body = self.lapse(client, seconds_each=1).json()
+        assert body['format'] == 'alfred.job-timelapse/1' and body['pictures'] == 6
+        first = body['edl']['clips'][0]
+        assert (first['type'], first['start'], first['duration']) == ('image', 0.0, 1)
+        assert first['name'].startswith(f'{URL}/photos/pictures/file?path=captures/')
+        assert body['name'] == 'Timelapse of bracket'
+
+    def test_a_server_that_does_not_allow_the_hub_says_so_and_still_gives_the_edit(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'REMOTE_MEDIA_HOSTS', frozenset())
+        watched_job(watcher)
+        body = self.lapse(client).json()
+        assert body['renderable'] is False and body['edl']['clips']
+        assert 'ALFRED_REMOTE_MEDIA_HOSTS' in body['problems'][0]
+
+    def test_a_server_that_allows_it_can_take_the_edit_as_it_stands(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'REMOTE_MEDIA_HOSTS', frozenset({'127.0.0.1'}))
+        watched_job(watcher)
+        body = self.lapse(client).json()
+        assert (body['renderable'], body['problems']) == (True, [])
+
+    def test_a_job_with_no_picture_in_it_is_not_renderable_and_says_why(
+        self, client, watcher
+    ):
+        watched_job(watcher)
+        watcher.take_pictures([])
+        body = self.lapse(client).json()
+        assert body['renderable'] is False
+        assert body['problems'] == ['no picture was taken during the job']
+
+    def test_a_time_each_picture_is_shown_that_is_not_a_time_is_refused(
+        self, client, watcher
+    ):
+        watched_job(watcher)
+        assert self.lapse(client, seconds_each=0).status_code == 422
+
+    def test_with_no_hub_it_is_the_same_503(self, client, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_URL', None)
+        assert self.lapse(client).json()['code'] == 'workshop_missing'
+
+    def test_nothing_is_created_or_rendered(self, client, watcher):
+        watched_job(watcher)
+        assert self.lapse(client).status_code == 200
