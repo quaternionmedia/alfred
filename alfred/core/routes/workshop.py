@@ -21,6 +21,7 @@ from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query
+from otto.getdata import content_types as FETCHED
 from otto.models import Edl
 
 from alfred import config
@@ -235,7 +236,9 @@ def jobCut(
     media is opened.
 
     `stages` says how much of each stage is shown. `renderable` and `problems`
-    say what the timelapse's do (docs/workshop.md).
+    say what the timelapse's do (docs/workshop.md), and also whether the
+    renderer fetches the recordings' media type: otto takes video/mp4 alone
+    among videos, and the hub's recorder writes WebM where the browser can.
     """
     watcher, record = watched_job(job_id)
     lined = timeline(record, watcher.things())
@@ -250,6 +253,15 @@ def jobCut(
             check_edl(Edl(**made['edl']), set())
         except (RefusedEdl, MediaNameError) as exc:
             problems.append(str(exc))
+        refused = sorted(kind for kind in made['types'] if kind not in FETCHED)
+        if refused:
+            clips = sum(made['types'][kind] for kind in refused)
+            videos = ', '.join(kind for kind in FETCHED if kind.startswith('video/'))
+            problems.append(
+                f"{clips} of the {len(made['edl']['clips'])} clips name recordings "
+                f"of {', '.join(refused)}, and the renderer fetches {videos} alone "
+                'among videos'
+            )
     return {
         **made,
         'name': f'The {record.kind or "job"} of {record.part or record.id}, by stage',

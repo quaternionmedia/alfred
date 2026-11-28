@@ -7,13 +7,17 @@ in it, after it, at no time, at another site's camera and from an upload.
 
 import ast
 import json
+from datetime import timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from otto.models import Edl
 
 from alfred.core.utils import workshop_record as record_module
 from alfred.core.utils.workshop import BODY_MOST
 from alfred.core.utils.workshop_record import (
+    CLIP_LEAST,
     JobRecord,
     clip_from_file,
     cut,
@@ -705,6 +709,79 @@ class TestRecordings:
             (0.0, 60.0),
             (0.0, 30.0),
         ]
+
+    def moments(self, made, starts):
+        """Each clip's stretch of the job, (from, until), by its segment's start."""
+        return [
+            (
+                starts[c['name']] + timedelta(seconds=c['inpoint']),
+                starts[c['name']] + timedelta(seconds=c['outpoint']),
+            )
+            for c in made['edl']['clips']
+        ]
+
+    def test_two_cameras_segments_never_show_a_moment_twice_or_go_back(self):
+        listed = [
+            recording('20:02:01', camera='camera_2'),
+            recording('20:02:30', camera='camera_1'),
+            recording('20:03:01', camera='camera_2'),
+            recording('20:03:30', camera='camera_1'),
+        ]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=5.0)
+        starts = {r['path']: parse_time(r['started_at']) for r in listed}
+        shown = self.moments(made, starts)
+        for (_, until), (later, _) in pairwise(shown):
+            assert later >= until, shown
+        # printing begins at 20:03: camera_2's last second of its first segment,
+        # then camera_1 from where that stopped, not from 20:03 again.
+        printing = [m for m in shown if m[0] >= parse_time(at('20:03:00'))]
+        assert [(a.time().isoformat(), b.time().isoformat()) for a, b in printing] == [
+            ('20:03:00', '20:03:01'),
+            ('20:03:01', '20:03:05'),
+        ]
+        assert [(s['stage'], s['shown_seconds']) for s in made['stages']] == [
+            ('starting', 0.0),
+            ('heating', 5.0),
+            ('printing', 5.0),
+            ('finishing', 0.0),
+        ]
+
+    def test_an_overlap_shorter_than_a_clip_is_not_cut(self):
+        # camera_2's segment runs 0.4 ms into printing, kept to the millisecond.
+        sliver = {
+            **recording('20:02:00', camera='camera_2'),
+            'started_at': '2026-11-16T20:02:00.000400+00:00',
+        }
+        listed = [sliver, recording('20:02:30')]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=5.0)
+        clips = made['edl']['clips']
+        assert all(c['outpoint'] > c['inpoint'] for c in clips), clips
+        assert all(c['duration'] >= CLIP_LEAST for c in clips), clips
+        # printing is camera_1's, from 20:03, half a minute into its segment.
+        assert (clips[-1]['name'], clips[-1]['inpoint']) == (listed[1]['path'], 30.0)
+
+    def test_a_stretch_that_goes_on_in_the_next_segment_has_no_fade_between(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], str, each=90.0, camera='camera_1')
+        heating = [c for c in made['edl']['clips'] if c['start'] < 90.0]
+        # One shot across two segments: the renderer's fades at its two ends only.
+        assert [(c.get('fadeIn'), c.get('fadeOut')) for c in heating] == [
+            (None, 0),
+            (0, None),
+        ]
+        assert Edl(**made['edl']).clips[0].fadeIn == 1  # the renderer's own
+
+    def test_the_cut_counts_its_clips_by_media_type(self):
+        listed = RECORDINGS[:3] + [
+            {**recording('20:03:30', camera='camera_2'), 'type': 'video/mp4'}
+        ]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert sum(made['types'].values()) == len(made['edl']['clips'])
+        assert set(made['types']) == {'video/webm', 'video/mp4'}
+        assert lined['entries'][0]['type'] == 'video/webm'
 
     def test_the_report_says_itself_in_one_sentence(self):
         recorded = report(

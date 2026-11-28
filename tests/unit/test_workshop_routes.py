@@ -301,8 +301,43 @@ class TestTheCut:
             'printing',
             'finishing',
         ]
-        assert (body['renderable'], body['problems']) == (True, [])
         assert body['name'] == 'The print of bracket, by stage'
+        # The hub's recorder writes WebM where the browser can; the renderer
+        # fetches MP4 alone among videos, and the answer says so.
+        assert body['types'] == {'video/webm': 3}
+        assert (body['renderable'], body['problems']) == (
+            False,
+            [
+                '3 of the 3 clips name recordings of video/webm, and the renderer '
+                'fetches video/mp4 alone among videos'
+            ],
+        )
+
+    def test_recordings_the_renderer_fetches_are_renderable(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'REMOTE_MEDIA_HOSTS', frozenset({'127.0.0.1'}))
+        watched_job(watcher)
+        watcher.take_recordings(
+            [
+                {**r, 'type': 'video/mp4', 'path': r['path'][:-4] + 'mp4'}
+                for r in RECORDINGS
+            ]
+        )
+        body = self.cut(client, each=5).json()
+        assert body['types'] == {'video/mp4': 3}
+        assert (body['renderable'], body['problems']) == (True, [])
+
+    def test_a_hub_the_server_may_not_fetch_from_is_said_beside_the_type(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'REMOTE_MEDIA_HOSTS', frozenset())
+        watched_job(watcher)
+        watcher.take_recordings(RECORDINGS)
+        body = self.cut(client, each=5).json()
+        assert body['renderable'] is False and len(body['problems']) == 2
+        assert 'ALFRED_REMOTE_MEDIA_HOSTS' in body['problems'][0]
+        assert 'video/webm' in body['problems'][1]
 
     def test_one_camera_alone(self, client, watcher):
         watched_job(watcher)

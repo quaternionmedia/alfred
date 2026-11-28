@@ -289,14 +289,25 @@ cut against the job: for each stage alfred knows, in order, up to `each` seconds
 moment. Each stretch is a `video` clip naming its segment where the hub serves
 it (`<hub>/photos/recordings/file?path=…`), with the point in the segment to
 start from (`inpoint`) and to stop at (`outpoint`); a stretch that runs past a
-segment's end goes on in the next. `camera` takes one camera's recordings
-alone. `stages` says how many seconds of each stage are shown, 0 for a stage
-no camera recorded. It is names and times: alfred opens no recording and
-renders nothing.
+segment's end goes on in the next. The stretches go forward in the job's time
+and never back: where two cameras' segments overlap, each stretch starts where
+the one before it stopped. A stretch shorter than a tenth of a second is not
+cut (the renderer refuses a clip whose out-point is not after its in-point).
+A stretch that goes on where the one before it stopped is one shot: the two
+have `fadeOut` and `fadeIn` 0 between them, and the renderer's own fades stay at
+the shot's ends. `camera` takes one camera's recordings alone. `stages` says how
+many seconds of each stage are shown, 0 for a stage no camera recorded, and
+`types` how many clips name a recording of each media type. It is names and
+times: alfred opens no recording and renders nothing.
 
 `renderable` and `problems` are the timelapse's: a render fetches each segment
 by URL, so the hub's host must be in `ALFRED_REMOTE_MEDIA_HOSTS` and the
-renderer must reach the hub. Rendering or previewing it fetches the hub's
+renderer must reach the hub. The renderer (otto) also fetches only the media
+types it knows, `video/mp4` alone among videos, by asking the hub first with a
+`HEAD`: the hub's recorder writes WebM where the browser can record it, and a
+cut of WebM recordings says so as a problem. apothecary's recordings and
+pictures answer `HEAD` from its job-recordings stack on; an older hub answers
+405, which alfred cannot see without asking. Rendering or previewing it fetches the hub's
 recordings into the renderer, which apothecary's *personal data stays on the
 device* record (qm#121) holds open until it is ratified: the cut is made and
 named; what renders it waits on that record.

@@ -61,6 +61,11 @@ GAP_SECONDS = 60.0
 # How much of each stage a cut shows, in seconds, unless asked.
 CUT_EACH = 5.0
 
+# The shortest stretch a cut makes a clip of, in seconds: a renderer refuses a
+# clip whose out-point is not after its in-point, as a millisecond's overlap
+# kept to the millisecond would be.
+CLIP_LEAST = 0.1
+
 # What a reader is told, so nobody has to know the fold to read the record.
 NOTE = (
     "What the record shows of what the hub and its cameras gave alfred: stages "
@@ -385,6 +390,7 @@ class Shown:
     camera: Optional[Dict[str, str]] = None
     duration: Optional[float] = None
     job: Optional[str] = None  # a recording's job, as the hub names it
+    media_type: Optional[str] = None  # a recording's, as the hub lists it
 
 
 def pictures_from(listed: Iterable[dict]) -> List[Shown]:
@@ -453,6 +459,9 @@ def recordings_from(listed: Iterable[dict]) -> List[Shown]:
                     else None
                 ),
                 job=item.get('job') if isinstance(item.get('job'), str) else None,
+                media_type=(
+                    item.get('type') if isinstance(item.get('type'), str) else None
+                ),
             )
         )
     return found
@@ -510,6 +519,7 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
             'offset_seconds': seconds_between(thing.at, record.started_at),
             'duration': thing.duration,
             'job': thing.job,
+            'type': thing.media_type,
             'stage': None,
             'stage_index': None,
             'progress': None,
@@ -833,6 +843,14 @@ def cut(
     with the point in the segment it starts from (`inpoint`) and stops at
     (`outpoint`). `camera` takes one camera's recordings alone.
 
+    The stretches go forward in the job's time and never back: where cameras'
+    segments overlap, each stretch starts where the one before it stopped. A
+    stretch shorter than `CLIP_LEAST` is not cut. A stretch that goes on where
+    the one before stopped is one shot, with no fade between the two
+    (`fadeOut` and `fadeIn` 0); otherwise each clip keeps the renderer's
+    fades. `types` counts the clips by their segment's media type, as the hub
+    lists it.
+
     It names media and times, nothing more: no file is opened, nothing is
     encoded, and the recordings stay where the hub keeps them.
     """
@@ -853,33 +871,43 @@ def cut(
     end = record.finished_at or (max(ends) if ends else None)
     clips: List[Dict[str, Any]] = []
     shown_stages = []
+    types: Dict[str, int] = {}
     at = 0.0
     for span in stages(record):
         if span['stage'] is None:
             continue  # time nobody read: no stage to show it as
-        start = span['_from']
         stop = parse_time(span['until']) or end
         left, used = each, 0
+        # The moment the stage's next stretch starts from: past what is shown,
+        # so two cameras' segments never show a moment twice or go back.
+        cursor = span['_from']
         for e in segments:
             if stop is None or left <= 0:
                 break
             began = parse_time(e['at'])
-            low = max(start, began)
+            low = max(cursor, began)
             high = min(stop, began + timedelta(seconds=e['duration']))
-            if high <= low:
-                continue
             length = min((high - low).total_seconds(), left)
+            if length < CLIP_LEAST:
+                continue
             inpoint = (low - began).total_seconds()
-            clips.append(
-                {
-                    'type': 'video',
-                    'name': recording_url(e['path']),
-                    'start': round(at, 3),
-                    'duration': round(length, 3),
-                    'inpoint': round(inpoint, 3),
-                    'outpoint': round(inpoint + length, 3),
-                }
-            )
+            clip = {
+                'type': 'video',
+                'name': recording_url(e['path']),
+                'start': round(at, 3),
+                'duration': round(length, 3),
+                'inpoint': round(inpoint, 3),
+                'outpoint': round(inpoint + length, 3),
+            }
+            if used and abs((low - cursor).total_seconds()) < 0.001:
+                # It goes on where the stretch before it stopped: one shot,
+                # with no fade between the two.
+                clips[-1]['fadeOut'] = 0
+                clip['fadeIn'] = 0
+            clips.append(clip)
+            kind = e.get('type') or 'no type'
+            types[kind] = types.get(kind, 0) + 1
+            cursor = low + timedelta(seconds=length)
             at += length
             left -= length
             used += 1
@@ -898,6 +926,7 @@ def cut(
         'each': each,
         'camera': camera,
         'seconds': round(at, 3),
+        'types': types,
     }
 
 
