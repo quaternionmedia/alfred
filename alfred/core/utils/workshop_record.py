@@ -683,12 +683,14 @@ def report(
     things: Iterable[Shown],
     gap_seconds: float = GAP_SECONDS,
     recordings: bool = True,
+    unread: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The job's report: its stages with their durations, the pictures at
     each and how much of each was recorded; the counts of pictures; the
     stretches of the job nobody took a picture of; and what the recordings
-    cover. `recordings` is False for a hub that keeps none: what they cover is
-    then not known (null), not nothing. The counts, the gaps and the notes are
+    cover. `recordings` is False for a hub that keeps none, or whose recordings
+    did not read (`unread`, why): what they cover is then not known (null), not
+    nothing, and `recordings_unread` says which. The counts, the gaps and the notes are
     the pictures'; `time_basis` counts the recordings under `recorded` alone."""
     lined = timeline(record, things)
     stills = [e for e in lined['entries'] if e['kind'] != 'recording']
@@ -723,17 +725,21 @@ def report(
         'stages_total': len(per_stage),
         'pictures': counts,
         'recordings': covered,
+        'recordings_unread': None if recordings else unread,
         'time_basis': lined['time_basis'],
         'gap_seconds': gap_seconds,
         'gaps': gaps[:GAPS_MOST],
         'gaps_total': len(gaps),
         'notes': notes,
-        'said': _said(record, counts, covered),
+        'said': _said(record, counts, covered, None if recordings else unread),
     }
 
 
 def _said(
-    record: JobRecord, counts: Dict[str, int], covered: Optional[Dict[str, Any]]
+    record: JobRecord,
+    counts: Dict[str, int],
+    covered: Optional[Dict[str, Any]],
+    unread: Optional[str] = None,
 ) -> str:
     """The report in one sentence, for a reader of the hub's page: what was seen
     of the job, by what. It says nothing about how the job went."""
@@ -743,7 +749,9 @@ def _said(
         clauses.append(
             'alfred did not read this job while it ran, so its stages are not known'
         )
-    if covered is None:
+    if covered is None and unread:
+        clauses.append("the hub's recordings could not be read")
+    elif covered is None:
         clauses.append('the hub keeps no recordings')
     elif not covered['segments']:
         clauses.append('no camera recorded the job')

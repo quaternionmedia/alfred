@@ -728,3 +728,34 @@ class TestWhatIsSaidAcrossProcesses:
             self.cycle(watcher, late)
         said = watcher.reports[JOB_ID]
         assert (said['state'], said['attempts']) == ('gave_up', ATTEMPTS)
+
+
+class TestRecordingsThatNeverRead:
+    """A hub whose recordings have failed to read since alfred started is not one
+    that keeps none: its job's report waits as for recordings, says they could not
+    be read, and is said again once they read."""
+
+    def test_the_report_waits_says_so_and_is_said_again_once_they_read(self, hub):
+        now = [parse_time(ENDED_AT) + timedelta(seconds=5)]
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        hub.recordings_reply = (500, {'detail': 'it broke'})
+        watcher = Watcher(lambda: now[0])
+        watcher.cycle()  # the stream says the job ended, five seconds ago
+        assert watcher.recordings is None and watcher.recordings_unread()
+        assert hub.posted == []  # waited for, as recordings are
+        now[0] = parse_time(ENDED_AT) + timedelta(seconds=GRACE_SECONDS + 1)
+        watcher.say_finished()
+        [first] = hub.posted
+        assert first['body']['recordings'] is None
+        assert 'it broke' in first['body']['recordings_unread']
+        assert first['body']['said'] == (
+            "The hub's recordings could not be read; 6 pictures taken during it."
+        )
+        # They read: what they hold is said, as a newer observation of the job.
+        hub.recordings_reply, hub.recordings = None, RECORDINGS
+        watcher.cycle()
+        assert len(hub.posted) == 2
+        again = hub.posted[1]['body']
+        assert again['recordings']['segments'] == len(RECORDINGS) - 1
+        assert again['recordings_unread'] is None
+        assert watcher.reports[JOB_ID]['revisions'] == 1

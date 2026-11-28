@@ -146,6 +146,24 @@ test.describe('the workshop', () => {
     await expect(page.locator('#workshop-said')).toHaveText('The hub keeps no recordings; 6 pictures taken during it.')
   })
 
+  test('recordings that could not be read are said so, not that the hub keeps none', async ({ authedPage: page }) => {
+    const unread = 'the workshop at http://127.0.0.1:6283: it failed (500): it broke'
+    await answerWorkshop(page, { ...answers.state, recordings_known: null, recordings_error: unread })
+    await page.route(
+      url => url.pathname.endsWith('/report'),
+      route =>
+        route.fulfill({
+          json: { ...answers.report, recordings: null, recordings_unread: unread, said: "The hub's recordings could not be read; 6 pictures taken during it." },
+        })
+    )
+    await page.goto('/#!/workshop')
+    await expect(page.locator('#workshop-status')).toContainText('The recordings did not read')
+    await expect(page.locator('#workshop-status')).not.toContainText('keeps no recordings')
+    await page.locator(`.workshop-job[data-job="${JOB}"] .workshop-open`).click()
+    await expect(page.locator('#workshop-recorded-summary')).toContainText("The hub's recordings could not be read")
+    await expect(page.locator('#workshop-recorded-summary')).toContainText('it broke')
+  })
+
   test('with no hub it says why and lists nothing', async ({ authedPage: page }) => {
     await answerWorkshop(page, {
       ...answers.state,

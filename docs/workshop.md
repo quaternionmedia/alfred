@@ -122,7 +122,11 @@ and the pictures alone, and `GET /workshop` says `recordings_known: null`. A
 read of them that fails another way (another 4xx, a 5xx, a snapshot that lists
 no recordings) is said as `recordings_error`: the jobs and the pictures are
 still read and followed and the ended jobs said, the recordings stand as they
-were last read, and they are read again at the next cycle.
+were last read, and they are read again at the next cycle. Recordings that have
+not read once since alfred started are not known, which is not none: a job's
+report waits for them as for recordings, says `recordings: null` with
+`recordings_unread` (why) and that they could not be read, and is said again
+once they read and hold any of the job's.
 
 ## The page
 

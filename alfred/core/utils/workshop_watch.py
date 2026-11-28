@@ -210,7 +210,7 @@ class Watcher:
 
     def _waiting(self, record: JobRecord, now: datetime) -> bool:
         return (
-            self.recordings is not None
+            (self.recordings is not None or self.recordings_error is not None)
             and record.finished_at is not None
             and (now - record.finished_at).total_seconds() < GRACE_SECONDS
         )
@@ -245,13 +245,19 @@ class Watcher:
             revisions = prior.get('revisions', 0) + (1 if again else 0)
             try:
                 with self.lock:
+                    unread = self.recordings_unread()
                     body = fit(
                         report(
-                            record, self.things(), recordings=self.keeps_recordings()
+                            record,
+                            self.things(),
+                            recordings=self.keeps_recordings(),
+                            unread=unread,
                         ),
                         workshop.BODY_MOST,
                     )
-                    segments = self._segments_of(record.id)
+                    # Recordings that did not read are counted as none, so the first
+                    # read that finds any says the report again.
+                    segments = 0 if unread else self._segments_of(record.id)
                     when = (
                         record.finished_at.isoformat() if record.finished_at else None
                     )
@@ -507,6 +513,13 @@ class Watcher:
         """Whether the hub keeps recordings: it named the surface when last read."""
         with self.lock:
             return self.recordings is not None
+
+    def recordings_unread(self) -> Optional[str]:
+        """Why the hub's recordings are not known, where they have never read
+        since alfred started (a read that answered and then failed keeps what it
+        read); None where they read, or the hub keeps none."""
+        with self.lock:
+            return self.recordings_error if self.recordings is None else None
 
     def things(self) -> list:
         """The pictures and the recordings the hub lists, as things shown."""

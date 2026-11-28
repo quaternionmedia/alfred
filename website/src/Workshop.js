@@ -77,10 +77,11 @@ const Status = {
         : 'not read yet. ',
       s.following ? 'The stream is open. ' : '',
       `${s.pictures_known} pictures listed. `,
-      s.recordings_known === null || s.recordings_known === undefined
+      s.recordings_error
+        ? `The recordings did not read (${s.recordings_error}). `
+        : s.recordings_known === null || s.recordings_known === undefined
         ? 'The hub keeps no recordings. '
         : `${s.recordings_known} recorded segments listed. `,
-      s.recordings_error ? `The recordings did not read (${s.recordings_error}). ` : '',
       s.store_error ? `Not kept: ${s.store_error}. ` : '',
     ])
   },
@@ -257,6 +258,8 @@ const Strip = {
 const Recorded = {
   view: ({ attrs: { report } }) => {
     const r = report.recordings
+    if (!r && report.recordings_unread)
+      return m('p#workshop-recorded-summary', `The hub's recordings could not be read, so what they cover is not known (${report.recordings_unread}).`)
     if (!r) return m('p#workshop-recorded-summary', 'The hub keeps no recordings, so what they cover is not known.')
     if (!r.segments) return m('p#workshop-recorded-summary', 'No camera recorded the job.')
     return [
