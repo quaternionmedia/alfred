@@ -5,9 +5,11 @@ touches a media library; `utils.workshop_watch` hands it what it was told and
 `routes.workshop` hands the answer on.
 
 **What a job's record holds.** The hub's `jobs` surface says that a job began
-and that it ended, with its times; between those it says only where the job
-stands when somebody reads it (`detail.stage`, `progress`). So a stage is known
-by the reads alfred made while the job ran: a `Sample` is one read, and a
+and that it ended, with its times; between those it says where the job stands
+when somebody reads it (`detail.stage`, `progress`), and a hub that keeps them
+lists every stage the job has been in with when it began (`detail.stages`).
+Where it lists them, a job's stages are the hub's own. Elsewhere a stage is
+known by the reads alfred made while the job ran: a `Sample` is one read, and a
 stage's span runs from the first read that showed it to the first read that
 showed another. How far to trust a span is said with it (`unwatched_seconds`:
 the time after the last read that showed the stage, and before the next
@@ -104,7 +106,8 @@ class Sample:
     stage: Optional[str]
     progress: Optional[float]
     # How alfred came to know it: 'reads' (alfred asked the hub's jobs, at its
-    # own clock) or 'events' (the hub said it on its stream, at its own).
+    # own clock), 'events' (the hub said it on its stream, at its own) or 'hub'
+    # (the hub's own list of the job's stages, `detail.stages`: when each began).
     source: str = 'reads'
 
 
@@ -157,6 +160,7 @@ class JobRecord:
             self.outcome = outcome
         reason = job.get('reason')
         self.reason = reason if isinstance(reason, str) else self.reason
+        self._take_stages(job)
         if self.running:
             stage = _stage_of(job)
             if stage is None:
@@ -176,25 +180,56 @@ class JobRecord:
             final=True,
         )
 
+    def _take_stages(self, job: dict) -> None:
+        """The hub's own list of the job's stages (`detail.stages`: each stage
+        and when it began, oldest first), each kept as a sample of the hub's
+        once. A job's end is not a stage, and a hub that keeps no list adds none."""
+        detail = job.get('detail')
+        listed = detail.get('stages') if isinstance(detail, dict) else None
+        if not isinstance(listed, list):
+            return
+        have = {(s.at, s.stage) for s in self.samples if s.source == 'hub'}
+        for item in listed:
+            if not isinstance(item, dict):
+                continue
+            stage, began = item.get('stage'), parse_time(item.get('from'))
+            if not isinstance(stage, str) or began is None or stage in TERMINAL:
+                continue
+            if (began, stage) not in have:
+                self.samples.append(Sample(began, stage, None, 'hub'))
+                have.add((began, stage))
+        self.samples.sort(key=lambda s: s.at)
+        self._thin()
+
     def _read(self, sample: Sample, final=False) -> None:
+        last = next((s for s in reversed(self.samples) if s.source != 'hub'), None)
         if final:
             self.samples = [s for s in self.samples if s.stage not in TERMINAL]
-        elif self.samples and (self.samples[-1].stage, self.samples[-1].progress) == (
+        elif last is not None and (last.stage, last.progress) == (
             sample.stage,
             sample.progress,
         ):
             # Nothing new. The hub's own word on when it was so is better than
             # alfred's read of it, and replaces it.
-            last = self.samples[-1]
             if sample.source == 'events' and last.source == 'reads':
-                self.samples[-1] = Sample(
+                self.samples[self.samples.index(last)] = Sample(
                     min(last.at, sample.at), sample.stage, sample.progress, 'events'
                 )
+                self.samples.sort(key=lambda s: s.at)
             return
         self.samples.append(sample)
         self.samples.sort(key=lambda s: s.at)
-        if len(self.samples) > SAMPLES_MOST:
-            del self.samples[1:-1:2]
+        self._thin()
+
+    def _thin(self) -> None:
+        """Past `SAMPLES_MOST`, every other read in the middle is let go; the
+        hub's own list of stages is kept whole."""
+        if len(self.samples) <= SAMPLES_MOST:
+            return
+        hub = [s for s in self.samples if s.source == 'hub']
+        rest = [s for s in self.samples if s.source != 'hub']
+        del rest[1:-1:2]
+        self.samples = sorted(hub + rest, key=lambda s: s.at)
 
     def merge(self, other: 'JobRecord') -> None:
         """Take what another copy of this job's record (another process's,
@@ -215,8 +250,7 @@ class JobRecord:
             self.samples = [s for s in self.samples if s.stage not in TERMINAL]
             self.samples += terminal[-1:]
         self.samples.sort(key=lambda s: s.at)
-        if len(self.samples) > SAMPLES_MOST:
-            del self.samples[1:-1:2]
+        self._thin()
 
     def to_dict(self) -> Dict[str, Any]:
         """The record as it is stored (models/workshop.py)."""
@@ -272,7 +306,11 @@ class JobRecord:
                     at,
                     stage if isinstance(stage, str) else None,
                     float(progress) if isinstance(progress, (int, float)) else None,
-                    'events' if item.get('source') == 'events' else 'reads',
+                    (
+                        item['source']
+                        if item.get('source') in ('events', 'hub')
+                        else 'reads'
+                    ),
                 )
             )
         record.samples.sort(key=lambda s: s.at)
@@ -281,7 +319,27 @@ class JobRecord:
     @property
     def watched(self) -> bool:
         """Whether any read was made while it ran, beyond its begin and end."""
-        return len([s for s in self.samples if s.stage not in TERMINAL]) > 1
+        return (
+            len(
+                [
+                    s
+                    for s in self.samples
+                    if s.source != 'hub' and s.stage not in TERMINAL
+                ]
+            )
+            > 1
+        )
+
+    @property
+    def seen_running(self) -> bool:
+        """Whether alfred read it or heard of it while it ran, not only after."""
+        return any(s.source != 'hub' and s.stage not in TERMINAL for s in self.samples)
+
+    @property
+    def stages_known(self) -> bool:
+        """Whether its stages between begin and end are known: the hub listed
+        them, or alfred read it while it ran."""
+        return self.watched or any(s.source == 'hub' for s in self.samples)
 
     def summary(self) -> Dict[str, Any]:
         return {
@@ -297,8 +355,10 @@ class JobRecord:
             'running': self.running,
             'seconds': seconds_between(self.finished_at, self.started_at),
             'watched': self.watched,
+            'stages_known': self.stages_known,
             'reads': len([s for s in self.samples if s.source == 'reads']),
             'events': len([s for s in self.samples if s.source == 'events']),
+            'hub_stages': len([s for s in self.samples if s.source == 'hub']),
         }
 
 
@@ -307,14 +367,18 @@ class JobRecord:
 
 def stages(record: JobRecord) -> List[Dict[str, Any]]:
     """The job's stages in order, each from the first read that showed it to
-    the first read that showed another (or to the end of the job).
+    the first read that showed another (or to the end of the job). Where the
+    hub listed the job's stages itself (`detail.stages`), they are its, each
+    from when it began (`basis: hub`), and the reads give progress alone.
 
     `stage` is None for time nobody read: the start of a job alfred came to
     late, or a whole job it was not watching. `seconds` is None while the last
     stage is still running. `unwatched_seconds` is how long after the last
-    read that showed the stage it stayed in question.
+    read that showed the stage it stayed in question, 0 for a stage the hub
+    listed.
     """
-    reads = [s for s in record.samples if s.stage not in TERMINAL]
+    hub = [s for s in record.samples if s.source == 'hub']
+    reads = hub or [s for s in record.samples if s.stage not in TERMINAL]
     runs: List[List[Sample]] = []
     for sample in reads:
         if runs and runs[-1][0].stage == sample.stage:
@@ -341,10 +405,10 @@ def stages(record: JobRecord) -> List[Dict[str, Any]]:
             {
                 'stage': run[0].stage,
                 'from': run[0].at,
-                'last_seen': run[-1].at,
+                'last_seen': later if run[0].source == 'hub' else run[-1].at,
                 'until': later,
                 'reads': len(run),
-                'basis': 'events' if run[0].source == 'events' else 'reads',
+                'basis': run[0].source,
             }
         )
     out = []
@@ -583,7 +647,7 @@ def _notes(
         notes.append(
             'The hub gave no start time for this job, so nothing is placed against it.'
         )
-    if not record.watched:
+    if not record.stages_known:
         notes.append(
             'alfred was not reading this job while it ran, so its stages between '
             'begin and end are not known.'

@@ -63,11 +63,20 @@ and is skipped, saying so, where it does not.
 ## What alfred knows of a job
 
 The hub's `jobs` surface says that a job began and that it ended, with their
-times and how it ended. Between the two it says only where the job stands when
-someone reads it: its `detail.stage`, the hub's own word (a print says
-`starting`, `printing`, `paused`, `finishing` and `cancelling`; a levelling job
-`heating` and `soaking`), and its `progress`, 0 to 1. alfred takes whatever word
-the hub says and makes no list of its own. So alfred reads the jobs
+times and how it ended. Between the two it says where the job stands when
+someone reads it: its `detail.stage`, the hub's own word, and its `progress`, 0
+to 1. A print says `starting`, then the stage of the line in flight: `homing`
+for a G28, `heating` for an M109 or M190, `probing` for a G29, `first layer`
+for the lines of the first layer the slicer marks and `printing` for any other;
+then `paused`, `finishing` and `cancelling`. A router's cut says `running`
+throughout (apothecary's docs/surfaces.md, *A job's stages*). alfred takes
+whatever word the hub says and makes no list of its own.
+
+**Where the hub lists the job's stages** (`detail.stages`: every stage the job
+has been in, with when it began), those are the job's stages, each from when
+it began, by the hub's clock (`basis: hub`), whether alfred read the job while
+it ran or only at its end; alfred's reads and the stream's events give its
+progress alone. A job's end is not a stage. Elsewhere alfred reads the jobs
 every `ALFRED_WORKSHOP_POLL` seconds while it watches, and a *stage* is what
 those reads showed: it runs from the first read that showed it to the first read
 that showed another.
@@ -75,16 +84,18 @@ that showed another.
 - **Where the hub says each stage change on its stream** (a `jobs` change with
   the job as its body, on each stage change and at a bounded rate for progress),
   alfred takes the stage from the event, at the hub's own time, and needs no
-  timer for it. Each stage says which it rests on: `basis` is `events` or
-  `reads`. The reads of `GET /surfaces/jobs` stay, as the fallback where the
+  timer for it. Each stage says which it rests on: `basis` is `hub`, `events`
+  or `reads`. The reads of `GET /surfaces/jobs` stay, as the fallback where the
   stream says only that a job began and ended, and fill any stage no event
   named. A change that names no stage keeps the stage last known.
 - A stage shorter than the poll can be missed, where it rests on reads.
 - Each stage carries `unwatched_seconds`, how long after the last read that
-  showed it it stays in question, rather than a guess.
-- A job alfred was not reading while it ran has no stages between begin and
-  end, and says `watched: false`. A stage with `stage: null` is time nobody
-  read.
+  showed it it stays in question, rather than a guess: 0 for a stage the hub
+  listed.
+- A job alfred was not reading while it ran says `watched: false`, and has no
+  stages between begin and end unless the hub listed them (`stages_known`). A
+  stage with `stage: null` is time nobody read, or the start of a job whose
+  oldest stages the hub no longer lists (it keeps the newest 200).
 - Times the hub gives are the hub's; the times of reads are alfred's own clock.
   They are the same machine's by default.
 
@@ -204,7 +215,7 @@ said of a job. `stages` is cut at 200 and `gaps` at 50, with
 alfred always runs with MongoDB, so what the watcher saw is stored: one
 `WorkshopRecord` document per job (`alfred/core/models/workshop.py`) holding
 the job's facts, each read of it (`at`, `stage`, `progress`, and whether it was
-an `event` or a `read`), and what alfred said to the hub of it. Each api process
+an `event`, a `read` or the `hub`'s list), and what alfred said to the hub of it. Each api process
 saves what changed in a cycle, merged with what is stored, and reads the others'
 back at the start of the next, so they agree to within one poll. A restart keeps
 the stages. A database that is down is noted in `GET /workshop` (`store_error`)

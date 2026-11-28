@@ -29,10 +29,17 @@ def at(clock: str, day: int = 16) -> str:
 
 
 def job(
-    stage='starting', progress=0.0, outcome='running', finished=None, job_id=JOB_ID
+    stage='starting',
+    progress=0.0,
+    outcome='running',
+    finished=None,
+    job_id=JOB_ID,
+    stages=None,
 ):
-    """A job as the hub's `jobs` surface carries it (jobs.py's `JobFacts`)."""
-    return {
+    """A job as the hub's `jobs` surface carries it (jobs.py's `JobFacts`);
+    with `stages`, (clock, stage) pairs, the hub's own list of them
+    (`detail.stages`, devices.py's `PrintJob._detail`)."""
+    made = {
         'id': job_id,
         'kind': 'print',
         'machine': {
@@ -51,6 +58,9 @@ def job(
         'progress': progress,
         'detail': {'sent': int(progress * 1000), 'total': 1000, 'stage': stage},
     }
+    if stages is not None:
+        made['detail']['stages'] = [{'stage': s, 'from': at(c)} for c, s in stages]
+    return made
 
 
 # What the watcher's reads of the hub saw, and when: (clock, stage, progress).
@@ -63,6 +73,18 @@ SAMPLES = [
     ('20:29:00', 'finishing', 0.99),
 ]
 ENDED_AT = at('20:30:00')
+
+# The stages a hub that lists them says of a print, each from when it began (the
+# lines in flight: G28, M109, G29, the first layer the slicer marks, the rest).
+HUB_STAGES = [
+    ('20:00:00', 'starting'),
+    ('20:00:05', 'homing'),
+    ('20:00:40', 'heating'),
+    ('20:02:30', 'probing'),
+    ('20:03:10', 'first layer'),
+    ('20:06:00', 'printing'),
+    ('20:29:10', 'finishing'),
+]
 
 
 def ended(outcome='done'):

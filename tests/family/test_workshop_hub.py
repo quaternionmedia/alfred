@@ -35,7 +35,7 @@ import pytest
 
 from alfred import config
 from alfred.core.utils import workshop, workshop_watch
-from alfred.core.utils.workshop_record import timeline
+from alfred.core.utils.workshop_record import parse_time, timeline
 from alfred.core.utils.workshop_watch import Watcher
 from tests.conftest import apothecary_python
 from tests.unit.workshop_world import MemoryStore
@@ -240,7 +240,8 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
         # The page keeps a camera's last segment at its next read of the board,
         # after the job ended: what it recorded of the last five seconds. The
         # report waits for it.
-        assert job_ended(base, job_id)['outcome'] == 'done'
+        ended = job_ended(base, job_id)
+        assert ended['outcome'] == 'done'
         segment = keep_a_recording(base, camera, job_id, 5)
         for _ in range(60):
             if watcher.reports.get(job_id, {}).get('state') in (
@@ -259,10 +260,21 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     record = watcher.record(job_id)
     assert (record.outcome, record.kind, record.site) == ('done', 'print', 'garage')
     assert record.watched, 'alfred read the job while it ran'
-    # The hub says each stage change on its stream: the stage rests on that.
-    assert {s['basis'] for s in timeline(record, [])['stages'] if s['stage']} == {
-        'events'
-    }
+    seen_stages = [s for s in timeline(record, [])['stages'] if s['stage']]
+    listed = (ended.get('detail') or {}).get('stages')
+    if listed is None:
+        # A hub that says each stage change on its stream, and lists none: the
+        # stages rest on the events.
+        assert {s['basis'] for s in seen_stages} == {'events'}
+    else:
+        # A hub that lists the job's stages: they are its own, from when each
+        # began.
+        assert [(s['stage'], s['from'], s['basis']) for s in seen_stages] == [
+            (s['stage'], parse_time(s['from']).isoformat(), 'hub')
+            for s in listed
+            if s['stage'] not in ('done', 'cancelled', 'failed')
+        ]
+        assert 'homing' in [s['stage'] for s in seen_stages]  # the G28
 
     seen = timeline(record, watcher.things())
     # The simulated server keeps pictures of its own (a whiteboard); these four

@@ -16,6 +16,7 @@ from alfred.core.utils.workshop_record import parse_time, stages
 from alfred.core.utils.workshop_watch import ATTEMPTS, GRACE_SECONDS, REVISIONS, Watcher
 from tests.unit.workshop_world import (
     ENDED_AT,
+    HUB_STAGES,
     JOB_ID,
     PICTURES,
     RECORDINGS,
@@ -176,6 +177,17 @@ class TestSayingWhatWasFound:
         watcher.take_jobs([ended()])
         watcher.say_finished()
         assert hub.posted == [] and watcher.reports == {}
+
+    def test_one_whose_stages_the_hub_lists_is_still_not_said(self, hub):
+        # A hub that lists a job's stages tells of them for every job it lists:
+        # alfred reports only the jobs it saw run, not the hub's history.
+        watcher = Watcher()
+        done = ended()
+        done['detail']['stages'] = [{'stage': s, 'from': at(c)} for c, s in HUB_STAGES]
+        watcher.take_jobs([done])
+        watcher.say_finished()
+        assert hub.posted == [] and watcher.reports == {}
+        assert watcher.record(JOB_ID).stages_known
 
     @pytest.mark.parametrize('status', [403, 404, 422])
     def test_a_refusal_is_kept_with_why_and_not_tried_again(self, hub, status):

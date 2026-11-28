@@ -198,10 +198,7 @@ class Watcher:
         with self.lock:
             due = []
             for record in self.records.values():
-                if record.running or not any(
-                    s.stage not in ('done', 'cancelled', 'failed')
-                    for s in record.samples
-                ):
+                if record.running or not record.seen_running:
                     continue
                 said = self.reports.get(record.id, {})
                 if said.get('state') in (None, 'failed'):

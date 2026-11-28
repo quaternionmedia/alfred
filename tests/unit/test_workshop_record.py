@@ -31,6 +31,7 @@ from alfred.core.utils.workshop_record import (
 )
 from tests.unit.workshop_world import (
     ENDED_AT,
+    HUB_STAGES,
     JOB_ID,
     PICTURES,
     RECORDINGS,
@@ -238,6 +239,104 @@ class TestWhatEachStageRestsOn:
     def test_the_timeline_and_the_report_carry_it(self):
         made = report(self.by_events(), pictures_from(PICTURES))
         assert {s['basis'] for s in made['stages']} == {'events'}
+
+
+class TestTheHubsOwnStages:
+    """A hub that lists a job's stages (`detail.stages`, each from when it
+    began): the stages are its own, and alfred's reads give progress alone."""
+
+    def listed(self, upto=None):
+        return [(c, s) for c, s in HUB_STAGES if upto is None or c <= upto]
+
+    def read_as_it_ran(self):
+        """Read at `SAMPLES`'s clocks, each read carrying the list so far, and
+        each saying the stage the hub said last, as `detail.stage` does."""
+        record = JobRecord(JOB_ID)
+        for clock, _stage, progress in SAMPLES:
+            so_far = self.listed(clock)
+            record.see(
+                job(so_far[-1][1], progress, stages=so_far), parse_time(at(clock))
+            )
+        record.see(
+            {
+                **ended(),
+                'detail': {
+                    **ended()['detail'],
+                    'stages': [{'stage': s, 'from': at(c)} for c, s in HUB_STAGES]
+                    + [{'stage': 'done', 'from': ENDED_AT}],
+                },
+            },
+            parse_time(ENDED_AT),
+        )
+        return record
+
+    def test_the_stages_are_the_hub_s_from_when_each_began(self):
+        made = stages(self.read_as_it_ran())
+        assert [(s['stage'], s['from'], s['basis']) for s in made] == [
+            (stage, at(clock), 'hub') for clock, stage in HUB_STAGES
+        ]
+        # Each ends where the next begins, and the last at the job's end; none
+        # is in question.
+        assert made[-1]['until'] == ENDED_AT and made[-1]['seconds'] == 50.0
+        assert {s['unwatched_seconds'] for s in made} == {0.0}
+
+    def test_progress_still_rests_on_the_reads(self):
+        lined = timeline(self.read_as_it_ran(), pictures_from(PICTURES))
+        at_12 = next(e for e in lined['entries'] if e['at'] == at('20:12:00'))
+        assert (at_12['stage'], at_12['progress']) == ('printing', 0.35)
+        assert at_12['progress_as_of'] == at('20:10:00')
+        at_2 = next(e for e in lined['entries'] if e['at'] == at('20:02:00'))
+        assert (
+            at_2['stage'] == 'heating'
+        )  # the hub's, not the read's 'heating' at 20:00:10
+
+    def test_a_read_with_an_older_stage_word_does_not_split_a_stage(self):
+        record = self.read_as_it_ran()
+        record.see(
+            job('homing', 0.0, stages=self.listed('20:00:40')),
+            parse_time(at('20:00:41')),
+        )
+        assert [s['stage'] for s in stages(record)] == [s for _, s in HUB_STAGES]
+
+    def test_a_job_read_only_at_its_begin_and_end_knows_its_stages_from_the_hub(self):
+        record = JobRecord(JOB_ID)
+        record.see(job(stages=self.listed('20:00:00')), parse_time(at('20:00:00')))
+        record.see(
+            {
+                **ended(),
+                'detail': {
+                    **ended()['detail'],
+                    'stages': [{'stage': s, 'from': at(c)} for c, s in HUB_STAGES],
+                },
+            },
+            parse_time(ENDED_AT),
+        )
+        assert (record.watched, record.stages_known) == (False, True)
+        made = report(record, [])
+        assert [s['stage'] for s in made['stages']] == [s for _, s in HUB_STAGES]
+        assert not any('not reading' in n for n in made['notes'])
+        assert record.summary()['hub_stages'] == len(HUB_STAGES)
+
+    def test_the_hub_s_stages_are_kept_whole_when_reads_are_thinned(self, monkeypatch):
+        monkeypatch.setattr(record_module, 'SAMPLES_MOST', 12)
+        record = self.read_as_it_ran()
+        record.see(
+            job('printing', 0.5, stages=self.listed()), parse_time(at('20:15:00'))
+        )
+        for second in range(40):
+            record.see(
+                job('printing', 0.5 + second / 1000),
+                parse_time(at(f'20:16:{second:02d}')),
+            )
+        assert len([s for s in record.samples if s.source == 'hub']) == len(HUB_STAGES)
+        assert len(record.samples) <= 12 + len(HUB_STAGES)
+        assert [s['stage'] for s in stages(record)] == [s for _, s in HUB_STAGES]
+
+    def test_they_are_stored_as_the_hub_s(self):
+        record = self.read_as_it_ran()
+        back = JobRecord.from_dict(record.to_dict())
+        assert stages(back) == stages(record)
+        assert back.samples == record.samples
 
 
 class TestTheTimeBasis:
