@@ -29,6 +29,27 @@ from .workshop_record import JobRecord
 COLLECTION = 'WorkshopRecord'
 
 
+def _rank(said: Dict[str, Any]) -> tuple:
+    return (
+        said.get('revisions') or 0,
+        said.get('state') == 'posted',
+        said.get('attempts') or 0,
+    )
+
+
+def later(said: Optional[Dict[str, Any]], than: Optional[Dict[str, Any]]) -> bool:
+    """Whether `said`, what was said of a job, is further on than `than`: said
+    again more times (`revisions`, an attempt to say it again counting as one);
+    else posted where the other is not; else tried more times. What one process
+    said is kept over what another tried and failed to, and an attempt to say a
+    report again counts its tries wherever it was made."""
+    if not isinstance(said, dict) or not said.get('state'):
+        return False
+    if not isinstance(than, dict) or not than.get('state'):
+        return True
+    return _rank(said) > _rank(than)
+
+
 def merged(
     stored: Optional[Dict[str, Any]],
     record: JobRecord,
@@ -36,22 +57,16 @@ def merged(
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """The document to write: `record` with every read the stored one holds,
-    and what was said of the job, a stored `posted` kept over anything else
-    (it is said once, whichever process said it) but a `posted` said again
-    more times than it (`revisions`)."""
+    and what was said of the job: whichever is further on (`later`), so a
+    `posted` is kept over another process's failure to say the same, and an
+    attempt to say it again, posted or not, over the one it follows."""
     mine = JobRecord.from_dict(record.to_dict())
     theirs = JobRecord.from_dict(stored) if stored else None
     if theirs is not None:
         mine.merge(theirs)
     doc = mine.to_dict()
     old = (stored or {}).get('said')
-    kept = isinstance(old, dict) and old.get('state') == 'posted'
-    newer = (
-        isinstance(said, dict)
-        and said.get('state') == 'posted'
-        and said.get('revisions', 0) > (old or {}).get('revisions', 0)
-    )
-    doc['said'] = old if kept and not newer else said
+    doc['said'] = said if later(said, old) else old
     doc['updated_at'] = now or datetime.now(timezone.utc)
     return doc
 

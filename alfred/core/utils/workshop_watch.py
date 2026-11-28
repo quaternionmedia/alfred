@@ -41,7 +41,7 @@ from .workshop_record import (
     recordings_from,
     report,
 )
-from .workshop_store import RecordStore
+from .workshop_store import RecordStore, later
 
 log = logging.getLogger(__name__)
 
@@ -373,14 +373,11 @@ class Watcher:
                     self.records[stored.id] = stored
                 else:
                     mine.merge(stored)
+                # What another process said, or tried to, since this one last
+                # looked: taken where it is further on, so this one neither says
+                # it again nor counts its own tries from one.
                 said = doc.get('said')
-                if (
-                    isinstance(said, dict)
-                    and said.get('state')
-                    and (
-                        self.reports.get(stored.id, {}).get('state') in (None, 'failed')
-                    )
-                ):
+                if later(said, self.reports.get(stored.id)):
                     self.reports[stored.id] = dict(said)
             self._trim()
             self.store_error = None

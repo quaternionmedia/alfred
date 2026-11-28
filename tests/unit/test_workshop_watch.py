@@ -22,6 +22,7 @@ from tests.unit.workshop_world import (
     RECORDINGS,
     SAMPLES,
     STREAM,
+    MemoryStore,
     StubHub,
     at,
     change,
@@ -652,3 +653,78 @@ class TestRecordings:
         watcher.take_recordings(RECORDINGS)
         watcher.say_finished()
         assert hub.posted == []
+
+
+class TestWhatIsSaidAcrossProcesses:
+    """What was said of a job, and each try to say it again, is kept in the store
+    and read back by every process: a try that fails is counted to its end, and a
+    late segment makes one newer observation, whichever process says it."""
+
+    @staticmethod
+    def clock():
+        return parse_time(ENDED_AT) + timedelta(hours=1)
+
+    def watched(self, store):
+        watcher = Watcher(self.clock, store)
+        a_job_watched_to_its_end(watcher)
+        watcher.take_recordings(RECORDINGS[:3])
+        return watcher
+
+    def cycle(self, watcher, recordings):
+        watcher.restore()
+        watcher.take_recordings(list(recordings))
+        watcher.say_finished()
+        watcher.persist()
+
+    def test_two_processes_say_a_late_segment_once(self, hub):
+        store = MemoryStore()
+        one, two = self.watched(store), self.watched(store)
+        self.cycle(one, RECORDINGS[:3])
+        self.cycle(two, RECORDINGS[:3])
+        assert len(hub.posted) == 1
+        late = RECORDINGS[:3] + [recording('20:29:30', camera='camera_3')]
+        self.cycle(one, late)
+        self.cycle(two, late)
+        assert len(hub.posted) == 2
+        for watcher in (one, two):
+            said = watcher.reports[JOB_ID]
+            assert (said['state'], said['revisions'], said['segments']) == (
+                'posted',
+                1,
+                4,
+            )
+
+    def test_a_try_to_say_it_again_that_fails_is_given_up_on(self, hub):
+        store = MemoryStore()
+        watcher = self.watched(store)
+        self.cycle(watcher, RECORDINGS[:3])
+        late = RECORDINGS[:3] + [recording('20:29:30', camera='camera_3')]
+        hub.observe_status = 503
+        for _ in range(2 * ATTEMPTS):
+            self.cycle(watcher, late)
+        # The first report, then ATTEMPTS tries to say it again, and no more.
+        assert len(hub.posted) == 1 + ATTEMPTS
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['attempts'], said['revisions']) == (
+            'gave_up',
+            ATTEMPTS,
+            1,
+        )
+        assert store.documents[JOB_ID]['said']['state'] == 'gave_up'
+
+    def test_a_report_that_cannot_be_made_is_given_up_on_across_restores(
+        self, hub, monkeypatch
+    ):
+        store = MemoryStore()
+        watcher = self.watched(store)
+        self.cycle(watcher, RECORDINGS[:3])
+
+        def broken(*args, **kwargs):
+            raise TypeError('no')
+
+        monkeypatch.setattr(workshop_watch, 'report', broken)
+        late = RECORDINGS[:3] + [recording('20:29:30', camera='camera_3')]
+        for _ in range(2 * ATTEMPTS):
+            self.cycle(watcher, late)
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['attempts']) == ('gave_up', ATTEMPTS)
