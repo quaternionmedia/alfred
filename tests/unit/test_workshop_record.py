@@ -705,3 +705,16 @@ class TestRecordings:
             (0.0, 60.0),
             (0.0, 30.0),
         ]
+
+    def test_the_report_says_itself_in_one_sentence(self):
+        recorded = report(
+            watched(), pictures_from(PICTURES) + recordings_from(RECORDINGS)
+        )
+        assert recorded['said'] == (
+            'camera_1, camera_2 recorded 1200 s of its 1800 s in 21 segments; '
+            '6 pictures taken during it.'
+        )
+        assert report(watched(), pictures_from(PICTURES))['said'] == (
+            'No camera recorded the job; 6 pictures taken during it.'
+        )
+        assert report(unwatched(), [])['said'].startswith('alfred was not reading')

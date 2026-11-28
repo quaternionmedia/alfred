@@ -639,7 +639,27 @@ def report(
         'gaps': gaps[:GAPS_MOST],
         'gaps_total': len(gaps),
         'notes': lined['notes'],
+        'said': _said(record, counts, covered),
     }
+
+
+def _said(record: JobRecord, counts: Dict[str, int], covered: Dict[str, Any]) -> str:
+    """The report in one sentence, for a reader of the hub's page: what was seen
+    of the job, by what. It says nothing about how the job went."""
+    if not record.watched:
+        return (
+            'alfred was not reading this job while it ran, so it has no stages of it.'
+        )
+    pictures = counts['during']
+    seen = f"{pictures} picture{'' if pictures == 1 else 's'} taken during it"
+    if not covered['segments']:
+        return f'No camera recorded the job; {seen}.'
+    cameras = ', '.join(sorted(covered['cameras']))
+    return (
+        f"{cameras} recorded {covered['seconds']:.0f} s of its "
+        f"{covered['job_seconds']:.0f} s in {covered['segments']} "
+        f"segment{'' if covered['segments'] == 1 else 's'}; {seen}."
+    )
 
 
 def _segments(entries: List[dict]) -> List[tuple]:

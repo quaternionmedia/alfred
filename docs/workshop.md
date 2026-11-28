@@ -186,7 +186,10 @@ the job's start or end. Each stage also says its `recorded_seconds`, and
 `seconds` of the job any camera recorded against its `job_seconds`, the seconds
 by each of the `cameras`, and the `unrecorded` stretches longer than
 `gap_seconds`, each `{from, until, seconds}`. A running job's end is its latest
-segment's. The pictures' counts and gaps leave the recordings out. `stages` is cut at 200 and `gaps` at 50, with
+segment's. The pictures' counts and gaps leave the recordings out. `said` is the
+report in one sentence (which cameras recorded how much of the job, and how many
+pictures were taken during it), for a page that lists what the family's members
+said of a job. `stages` is cut at 200 and `gaps` at 50, with
 `stages_total` and `gaps_total` saying how many there were.
 
 ## What is kept

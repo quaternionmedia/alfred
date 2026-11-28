@@ -280,6 +280,7 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert observation['body']['pictures']['during'] >= 2
     assert observation['body']['recordings']['segments'] == 1
     assert 0 < observation['body']['recordings']['seconds'] <= 5.0
+    assert observation['body']['said'].endswith('taken during it.')
     assert observation['recorded_at']
 
     asked = set(Recording.seen)
