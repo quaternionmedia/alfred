@@ -35,7 +35,11 @@ import pytest
 
 from alfred import config
 from alfred.core.utils import workshop, workshop_watch
-from alfred.core.utils.workshop_record import parse_time, timeline
+from alfred.core.utils.workshop_record import (
+    parse_time,
+    timeline,
+    to_the_millisecond,
+)
 from alfred.core.utils.workshop_watch import Watcher
 from tests.conftest import apothecary_python
 from tests.unit.workshop_world import MemoryStore
@@ -268,9 +272,9 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
         assert {s['basis'] for s in seen_stages} == {'events'}
     else:
         # A hub that lists the job's stages: they are its own, from when each
-        # began.
+        # began, to the millisecond, as alfred keeps a time.
         assert [(s['stage'], s['from'], s['basis']) for s in seen_stages] == [
-            (s['stage'], parse_time(s['from']).isoformat(), 'hub')
+            (s['stage'], to_the_millisecond(parse_time(s['from'])).isoformat(), 'hub')
             for s in listed
             if s['stage'] not in ('done', 'cancelled', 'failed')
         ]
