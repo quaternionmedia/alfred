@@ -965,8 +965,8 @@ def cut(
     The stretches go forward in the job's time and never back: where cameras'
     segments overlap, each stretch starts where the one before it stopped. A
     stretch shorter than `CLIP_LEAST` is not cut. A stretch that goes on where
-    the one before stopped, within `JOIN_GAP`, is one shot, with no fade
-    between the two (`fadeOut` and `fadeIn` 0); otherwise each clip keeps the renderer's
+    the one before stopped, within `JOIN_GAP`, from the same camera, is one shot,
+    with no fade between the two (`fadeOut` and `fadeIn` 0); otherwise each clip keeps the renderer's
     fades. `types` counts the clips by their segment's media type, as the hub
     lists it.
 
@@ -1000,6 +1000,7 @@ def cut(
         # The moment the stage's next stretch starts from: past what is shown,
         # so two cameras' segments never show a moment twice or go back.
         cursor = span['_from']
+        shot_camera = None
         for e in segments:
             if stop is None or left <= 0:
                 break
@@ -1018,12 +1019,17 @@ def cut(
                 'inpoint': round(inpoint, 3),
                 'outpoint': round(inpoint + length, 3),
             }
-            if used and (low - cursor).total_seconds() <= JOIN_GAP:
-                # It goes on where the stretch before it stopped, or as near as
-                # the hub's dating says: one shot, with no fade between the two.
+            if (
+                used
+                and (e['camera'] or {}).get('name') == shot_camera
+                and (low - cursor).total_seconds() <= JOIN_GAP
+            ):
+                # The same camera, going on where the stretch before it stopped or as
+                # near as the hub's dating says: one shot, no fade between the two.
                 clips[-1]['fadeOut'] = 0
                 clip['fadeIn'] = 0
             clips.append(clip)
+            shot_camera = (e['camera'] or {}).get('name')
             kind = e.get('type') or 'no type'
             types[kind] = types.get(kind, 0) + 1
             cursor = low + timedelta(seconds=length)

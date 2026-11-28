@@ -932,6 +932,18 @@ class TestRecordings:
             'fadeIn' not in c and 'fadeOut' not in c for c in made['edl']['clips']
         )
 
+    def test_another_camera_where_one_stopped_is_another_shot(self):
+        first = recording('20:02:58')
+        switched = {
+            **recording('20:03:58', camera='camera_2'),
+            'started_at': at('20:03:58').replace('+00:00', '.050000+00:00'),
+        }
+        lined = timeline(watched(), recordings_from([first, switched]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert all(
+            'fadeIn' not in c and 'fadeOut' not in c for c in made['edl']['clips']
+        )
+
     def test_the_cut_counts_its_clips_by_media_type(self):
         listed = RECORDINGS[:3] + [
             {**recording('20:03:30', camera='camera_2'), 'type': 'video/mp4'}
