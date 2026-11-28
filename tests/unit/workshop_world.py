@@ -98,6 +98,33 @@ PICTURES = [
 ]
 
 
+def recording(clock, seconds=60.0, camera='camera_1', job_id=JOB_ID, site=SITE):
+    """A segment as `GET /photos/recordings` lists it (recordings.py's `entry`)."""
+    stamp = clock.replace(':', '')
+    return {
+        'path': f'captures/20261116T{stamp}.000-{site}--{camera}.webm',
+        'media': 'video',
+        'source': {'site': site, 'kind': 'camera', 'name': camera},
+        'job': job_id,
+        'started_at': at(clock),
+        'seconds': seconds,
+        'size': 7_000_000,
+        'type': 'video/webm',
+        'kept_by': 'apothecary',
+    }
+
+
+# camera_1 recorded the job a minute at a time from half a minute in, until 20:10:30,
+# and again from 20:20 to the end; camera_2 one minute while it printed; and a
+# segment of another job, at the same time on another machine.
+RECORDINGS = (
+    [recording(f'20:{m:02d}:30') for m in range(10)]
+    + [recording(f'20:{m:02d}:00') for m in range(20, 30)]
+    + [recording('20:05:00', camera='camera_2')]
+    + [recording('20:06:00', job_id='20261116T195900.000-dev_ttyUSB1')]
+)
+
+
 def change(seq, surface, key, body, when):
     """One `change` frame, as routes/surfaces.py's `_frame` writes it."""
     import json
@@ -147,6 +174,7 @@ class StubHub:
     def __init__(self):
         self.jobs = []
         self.pictures = []
+        self.recordings = None  # None: a hub that keeps no recordings answers 404
         self.observed = []
         self.stream_text = STREAM
         self.observe_status = 201
@@ -182,6 +210,8 @@ class StubHub:
             '/surfaces/pictures': ('pictures', self.pictures),
             '/surfaces/contributed': ('observations', self.observed),
         }.get(path)
+        if path == '/surfaces/recordings' and self.recordings is not None:
+            key = ('recordings', self.recordings)
         if key is None:
             return 404, {'detail': f'no surface is called {path!r}'}
         return 200, {'surface': path.rsplit('/', 1)[1], 'snapshot': {key[0]: key[1]}}

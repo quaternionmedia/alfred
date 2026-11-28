@@ -401,6 +401,18 @@ def read_pictures() -> list:
     return _listed('pictures', 'pictures')
 
 
+def read_recordings() -> Optional[list]:
+    """The segments the hub's cameras recorded during its jobs, newest first,
+    each with its job, its start and its length; None from a hub that keeps no
+    recordings (it names no such surface)."""
+    try:
+        return _listed('recordings', 'recordings')
+    except WorkshopRefused as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
 def read_observed() -> list:
     """What alfred has already said to the hub about its jobs."""
     return _listed('contributed', 'observations', surface='jobs', by=MEMBER)

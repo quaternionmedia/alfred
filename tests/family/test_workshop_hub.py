@@ -162,6 +162,30 @@ def keep_a_picture(base, name):
     return res.json()
 
 
+# A segment as a browser's recorder begins one: alfred opens none, so its bytes past
+# WebM's first four, which the hub checks, are nothing in particular.
+WEBM = b'\x1a\x45\xdf\xa3' + bytes(256)
+
+
+def add_a_camera(base):
+    res = httpx.post(
+        f'{base}/sites/garage/cameras', json={'host': 'printer_1'}, timeout=10
+    )
+    assert res.status_code == 201, res.text
+    return res.json()['camera']['name']
+
+
+def keep_a_recording(base, camera, job_id, seconds):
+    res = httpx.post(
+        f'{base}/photos/recordings',
+        params={'site': 'garage', 'camera': camera, 'job': job_id, 'seconds': seconds},
+        content=WEBM,
+        timeout=10,
+    )
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
 def start_a_print(base):
     kept = httpx.post(
         f'{base}/firmware/printers/prints',
@@ -192,6 +216,7 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     thread = threading.Thread(target=watcher.run, args=(stop,), daemon=True)
     thread.start()
     try:
+        camera = add_a_camera(base)
         keep_a_picture(base, 'before-the-print')
         time.sleep(2.5)
         job_id = start_a_print(base)
@@ -199,6 +224,8 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
         keep_a_picture(base, 'during-one')
         time.sleep(4)
         keep_a_picture(base, 'during-two')
+        # What the camera recorded of the last five seconds, as the page posts it.
+        segment = keep_a_recording(base, camera, job_id, 5)
         for _ in range(60):
             if watcher.reports.get(job_id, {}).get('state') in (
                 'posted',
@@ -235,6 +262,14 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert by_name['during-two']['progress'] > by_name['during-one']['progress']
     assert by_name['after-the-print']['position'] == 'after'
     assert {e['time_basis'] for e in by_name.values()} == {'captured'}
+    # The segment is lined up with its job, at the stage it started in.
+    [recorded] = [e for e in seen['entries'] if e['kind'] == 'recording']
+    assert (recorded['path'], recorded['job'], recorded['position']) == (
+        segment['path'],
+        job_id,
+        'during',
+    )
+    assert recorded['stage'] == 'printing' and recorded['duration'] == 5.0
 
     kept = httpx.get(
         f'{base}/surfaces/contributed', params={'surface': 'jobs', 'by': 'alfred'}
@@ -243,12 +278,15 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert observation['by'] == 'alfred' and observation['frame'] == 'none'
     assert observation['body']['format'] == 'alfred.job-report/1'
     assert observation['body']['pictures']['during'] >= 2
+    assert observation['body']['recordings']['segments'] == 1
+    assert 0 < observation['body']['recordings']['seconds'] <= 5.0
     assert observation['recorded_at']
 
     asked = set(Recording.seen)
     assert asked <= {
         ('GET', '/surfaces/jobs'),
         ('GET', '/surfaces/pictures'),
+        ('GET', '/surfaces/recordings'),
         ('GET', '/surfaces/events'),
         ('GET', '/surfaces/contributed'),
         ('POST', '/surfaces/contributed'),

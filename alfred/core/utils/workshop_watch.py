@@ -36,6 +36,7 @@ from .workshop_record import (
     fit,
     parse_time,
     pictures_from,
+    recordings_from,
     report,
 )
 from .workshop_store import RecordStore
@@ -65,6 +66,8 @@ class Watcher:
         self.lock = threading.RLock()
         self.records: Dict[str, JobRecord] = {}
         self.pictures: List[dict] = []
+        # The hub's recordings, or None from a hub that keeps none.
+        self.recordings: Optional[List[dict]] = None
         self.reports: Dict[str, Dict[str, Any]] = {}
         self.reachable: Optional[bool] = None
         self.last_error: Optional[str] = None
@@ -91,6 +94,10 @@ class Watcher:
         with self.lock:
             self.pictures = list(pictures)
             self.stale = False
+
+    def take_recordings(self, recordings: Optional[List[dict]]) -> None:
+        with self.lock:
+            self.recordings = None if recordings is None else list(recordings)
 
     def apply(self, event) -> None:
         """One thing the stream said, read by `workshop.interpret`."""
@@ -126,6 +133,17 @@ class Watcher:
                 self.pictures = [p for p in self.pictures if p.get('path') not in gone]
             else:
                 # A pile gathered, or a change this does not know: read them again.
+                self.stale = True
+        elif event.surface == 'recordings' and isinstance(body, dict):
+            kept, gone = body.get('kept'), body.get('forgotten')
+            known = self.recordings or []
+            if isinstance(kept, dict) and isinstance(kept.get('path'), str):
+                self.recordings = [kept] + [
+                    r for r in known if r.get('path') != kept['path']
+                ]
+            elif isinstance(gone, list):
+                self.recordings = [r for r in known if r.get('path') not in gone]
+            else:
                 self.stale = True
 
     def _see(self, job: dict, seen_at: datetime, source: str = 'reads') -> None:
@@ -164,9 +182,7 @@ class Watcher:
         each, kept by the hub or refused with its reason."""
         for record in self.finished():
             with self.lock:
-                body = fit(
-                    report(record, pictures_from(self.pictures)), workshop.BODY_MOST
-                )
+                body = fit(report(record, self.things()), workshop.BODY_MOST)
                 when = record.finished_at.isoformat() if record.finished_at else None
             tried = self.reports.get(record.id, {}).get('attempts', 0) + 1
             try:
@@ -268,19 +284,23 @@ class Watcher:
     # -- one turn of the loop -------------------------------------------------------
 
     def cycle(self) -> None:
-        """Read the jobs and the pictures, follow the stream for one poll's
+        """Read the jobs, the pictures and the recordings, follow the stream for one poll's
         time, then say what has finished. Raises what the hub's failures are;
         `run` notes them."""
         self.restore()
         jobs = workshop.read_jobs()
         pictures = workshop.read_pictures()
+        recordings = workshop.read_recordings()
         with self.lock:
             self.reachable, self.last_error = True, None
             self.last_read_at = self.clock()
         self.take_jobs(jobs)
         self.take_pictures(pictures)
+        self.take_recordings(recordings)
+        # A hub that keeps no recordings would refuse the stream that named them.
+        names = ('jobs', 'pictures') + (() if recordings is None else ('recordings',))
         try:
-            for event in workshop.follow(('jobs', 'pictures'), config.WORKSHOP_POLL):
+            for event in workshop.follow(names, config.WORKSHOP_POLL):
                 self.apply(event)
         finally:
             with self.lock:
@@ -343,6 +363,9 @@ class Watcher:
                 'stored': self.store is not None,
                 'store_error': self.store_error,
                 'pictures_known': len(self.pictures),
+                'recordings_known': (
+                    None if self.recordings is None else len(self.recordings)
+                ),
                 'jobs': running + rest,
                 'reports': {k: dict(v) for k, v in self.reports.items()},
             }
@@ -352,9 +375,9 @@ class Watcher:
             return self.records.get(job_id)
 
     def things(self) -> list:
-        """The pictures the hub lists, as things shown."""
+        """The pictures and the recordings the hub lists, as things shown."""
         with self.lock:
-            return pictures_from(self.pictures)
+            return pictures_from(self.pictures) + recordings_from(self.recordings or [])
 
 
 _watcher = Watcher()

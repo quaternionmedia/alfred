@@ -23,7 +23,15 @@ from alfred.core.utils.workshop_record import parse_time
 from alfred.core.utils.workshop_watch import Watcher
 from alfred.main import app
 from tests.unit.render_harness import OWNER, anonymous, as_user
-from tests.unit.workshop_world import JOB_ID, PICTURES, SAMPLES, at, ended, job
+from tests.unit.workshop_world import (
+    JOB_ID,
+    PICTURES,
+    RECORDINGS,
+    SAMPLES,
+    at,
+    ended,
+    job,
+)
 
 URL = 'http://127.0.0.1:6283'
 
@@ -32,6 +40,7 @@ INVENTORY = {
     ('GET', '/workshop/jobs/{job_id}/timeline'),
     ('GET', '/workshop/jobs/{job_id}/report'),
     ('GET', '/workshop/jobs/{job_id}/timelapse'),
+    ('GET', '/workshop/jobs/{job_id}/cut'),
 }
 
 
@@ -136,6 +145,7 @@ class TestTheTimeline:
             'after': 1,
             'unknown': 1,
             'excluded_other_site': 1,
+            'excluded_other_job': 0,
         }
         assert body['entries'][-1]['position'] == 'unknown'
 
@@ -264,3 +274,56 @@ class TestTheTimelapse:
     def test_nothing_is_created_or_rendered(self, client, watcher):
         watched_job(watcher)
         assert self.lapse(client).status_code == 200
+
+
+class TestTheCut:
+    def cut(self, client, **params):
+        return client.get(f'/workshop/jobs/{JOB_ID}/cut', params=params)
+
+    def test_each_stage_as_video_clips_of_the_hub_s_recordings(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'REMOTE_MEDIA_HOSTS', frozenset({'127.0.0.1'}))
+        watched_job(watcher)
+        watcher.take_recordings(RECORDINGS)
+        body = self.cut(client, each=5).json()
+        assert body['format'] == 'alfred.job-cut/1' and body['seconds'] == 15.0
+        first = body['edl']['clips'][0]
+        assert (first['type'], first['inpoint'], first['outpoint']) == (
+            'video',
+            0.0,
+            5.0,
+        )
+        assert first['name'].startswith(f'{URL}/photos/recordings/file?path=captures/')
+        assert [s['stage'] for s in body['stages']] == [
+            'starting',
+            'heating',
+            'printing',
+            'finishing',
+        ]
+        assert (body['renderable'], body['problems']) == (True, [])
+        assert body['name'] == 'The print of bracket, by stage'
+
+    def test_one_camera_alone(self, client, watcher):
+        watched_job(watcher)
+        watcher.take_recordings(RECORDINGS)
+        body = self.cut(client, each=600, camera='camera_2').json()
+        assert body['seconds'] == 60.0 and body['camera'] == 'camera_2'
+
+    def test_a_job_nobody_recorded_is_not_renderable_and_says_why(
+        self, client, watcher
+    ):
+        watched_job(watcher)
+        body = self.cut(client).json()
+        assert body['renderable'] is False and body['edl']['clips'] == []
+        assert body['problems'] == ['no recording of the job was kept']
+        named = self.cut(client, camera='camera_9').json()
+        assert named['problems'] == ['no recording of the job was kept from camera_9']
+
+    def test_a_length_that_is_not_one_is_refused(self, client, watcher):
+        watched_job(watcher)
+        assert self.cut(client, each=0).status_code == 422
+
+    def test_with_no_hub_it_is_the_same_503(self, client, monkeypatch):
+        monkeypatch.setattr(config, 'WORKSHOP_URL', None)
+        assert self.cut(client).json()['code'] == 'workshop_missing'

@@ -17,13 +17,16 @@ from tests.unit.workshop_world import (
     ENDED_AT,
     JOB_ID,
     PICTURES,
+    RECORDINGS,
     SAMPLES,
     STREAM,
     StubHub,
     at,
+    change,
     ended,
     job,
     picture,
+    recording,
 )
 
 URL = 'http://127.0.0.1:6283'
@@ -237,6 +240,7 @@ class TestTheLoop:
         assert [(m, p) for m, p, _ in hub.requests] == [
             ('GET', '/surfaces/jobs'),
             ('GET', '/surfaces/pictures'),
+            ('GET', '/surfaces/recordings'),
             ('GET', '/surfaces/events'),
         ]
         state = watcher.state()
@@ -263,6 +267,7 @@ class TestTheLoop:
         assert {p for _, p, _ in hub.requests} <= {
             '/surfaces/jobs',
             '/surfaces/pictures',
+            '/surfaces/recordings',
             '/surfaces/events',
             '/surfaces/contributed',
         }
@@ -394,3 +399,63 @@ class TestTheTokenAndTheState:
         a_job_watched_to_its_end(watcher)
         watcher.say_finished()
         assert self.SECRET not in repr(watcher.state())
+
+
+class TestRecordings:
+    """The hub's recordings: read and followed where the hub keeps them, and
+    nothing asked of a hub that keeps none."""
+
+    def test_a_hub_with_recordings_is_read_and_followed_for_them(self, hub):
+        hub.jobs, hub.pictures, hub.recordings = [job('printing', 0.5)], [], RECORDINGS
+        hub.stream_text = ': still here\n\n'
+        watcher = Watcher()
+        watcher.cycle()
+        followed = [q for m, p, q in hub.requests if p == '/surfaces/events'][0]
+        assert followed['names'] == 'jobs,pictures,recordings'
+        assert watcher.state()['recordings_known'] == len(RECORDINGS)
+        assert sum(t.kind == 'recording' for t in watcher.things()) == len(RECORDINGS)
+
+    def test_a_hub_that_keeps_none_is_followed_without_them_and_is_no_fault(self, hub):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        hub.stream_text = ': still here\n\n'
+        watcher = Watcher()
+        watcher.cycle()
+        followed = [q for m, p, q in hub.requests if p == '/surfaces/events'][0]
+        assert followed['names'] == 'jobs,pictures'
+        state = watcher.state()
+        assert (state['recordings_known'], state['reachable'], state['last_error']) == (
+            None,
+            True,
+            None,
+        )
+
+    def test_a_segment_kept_is_added_and_one_forgotten_is_dropped(self):
+        watcher = Watcher()
+        watcher.take_recordings(RECORDINGS[:2])
+        kept = recording('20:15:00')
+        text = (
+            'event: surfaces\ndata: {"following": ["recordings"]}\n\n'
+            + change(1, 'recordings', kept['path'], {'kept': kept}, '20:16:00')
+            + change(
+                2,
+                'recordings',
+                RECORDINGS[0]['path'],
+                {'forgotten': [RECORDINGS[0]['path']]},
+                '20:16:01',
+            )
+        )
+        for event in events(text):
+            watcher.apply(event)
+        assert [r['path'] for r in watcher.recordings] == [
+            kept['path'],
+            RECORDINGS[1]['path'],
+        ]
+
+    def test_the_report_said_to_the_hub_carries_what_was_recorded(self, hub):
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        watcher.take_recordings(RECORDINGS)
+        watcher.say_finished()
+        said = hub.posted[0]['body']
+        assert said['recordings']['segments'] == len(RECORDINGS) - 1
+        assert said['recordings']['seconds'] == 1200.0

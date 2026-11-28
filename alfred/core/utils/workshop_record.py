@@ -21,21 +21,29 @@ That distinction is the entry's `time_basis`. A picture with no readable time
 is placed nowhere: `position` is `unknown`, and it comes last. A time is never
 made up for one.
 
+**What a recording's time is.** The hub's `recordings` surface lists each
+segment a camera recorded during a job, with the job's id, when it started by
+the hub's clock and how long it runs (`time_basis: recorded`). A segment is
+lined up as the job it names, never by its time alone, so two machines' jobs at
+once keep their own; another job's segment is left out and counted.
+
 **What the timeline says** is which picture or clip stands at which stage of
 the job at the time it carries: the stage and progress of the latest read at
 or before that time. It is a step, not an interpolation, and `progress_as_of`
-is the time of the read it came from.
+is the time of the read it came from. A recording stands at the stage it
+started in; the report says how much of each stage the recordings cover.
 """
 
 import json
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from itertools import pairwise
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 TIMELINE_FORMAT = 'alfred.job-timeline/1'
 REPORT_FORMAT = 'alfred.job-report/1'
+CUT_FORMAT = 'alfred.job-cut/1'
 
 # Where a job ended: not stages, so no span of their own.
 TERMINAL = ('done', 'cancelled', 'failed')
@@ -49,6 +57,9 @@ GAPS_MOST = 50
 
 # A stretch of a job with no picture, longer than this, is a gap.
 GAP_SECONDS = 60.0
+
+# How much of each stage a cut shows, in seconds, unless asked.
+CUT_EACH = 5.0
 
 # What a reader is told, so nobody has to know the fold to read the record.
 NOTE = (
@@ -365,7 +376,7 @@ def _progress_at(record: JobRecord, when: datetime):
 class Shown:
     """A picture or a clip, with the time it carries, if any."""
 
-    kind: str  # 'picture' or 'clip'
+    kind: str  # 'picture', 'clip' or 'recording'
     name: str
     path: Optional[str]
     at: Optional[datetime]
@@ -373,6 +384,7 @@ class Shown:
     source: str
     camera: Optional[Dict[str, str]] = None
     duration: Optional[float] = None
+    job: Optional[str] = None  # a recording's job, as the hub names it
 
 
 def pictures_from(listed: Iterable[dict]) -> List[Shown]:
@@ -411,6 +423,41 @@ def pictures_from(listed: Iterable[dict]) -> List[Shown]:
     return found
 
 
+def recordings_from(listed: Iterable[dict]) -> List[Shown]:
+    """The hub's `recordings` surface as things shown: each segment a camera
+    recorded, from when it started, as long as it runs, with its job."""
+    found = []
+    for item in listed:
+        if not isinstance(item, dict) or not isinstance(item.get('path'), str):
+            continue
+        source = item.get('source') if isinstance(item.get('source'), dict) else {}
+        camera = (
+            {'site': source.get('site'), 'name': source.get('name')}
+            if source.get('kind') == 'camera'
+            else None
+        )
+        seconds = item.get('seconds')
+        when = parse_time(item.get('started_at'))
+        found.append(
+            Shown(
+                kind='recording',
+                name=item['path'].rsplit('/', 1)[-1],
+                path=item['path'],
+                at=when,
+                time_basis=None if when is None else 'recorded',
+                source='apothecary.recordings',
+                camera=camera,
+                duration=(
+                    float(seconds)
+                    if isinstance(seconds, (int, float)) and seconds > 0
+                    else None
+                ),
+                job=item.get('job') if isinstance(item.get('job'), str) else None,
+            )
+        )
+    return found
+
+
 def clip_from_file(name: str, modified: datetime, duration: Optional[float]) -> Shown:
     """One of alfred's own library files as a thing shown. The library knows a
     file's length and its modification time, never when it was filmed, so that
@@ -435,13 +482,17 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
     stage and progress it stands at, and where it falls against the job.
 
     Pictures from another site's camera are left out and counted; a picture no
-    camera took is kept, and says so by having no camera.
+    camera took is kept, and says so by having no camera. A recording of
+    another job is left out and counted, whatever its time.
     """
     spans = stages(record)
     froms = [span['_from'] for span in spans]
     entries = []
-    other_site = 0
+    other_site = other_job = 0
     for thing in things:
+        if thing.kind == 'recording' and thing.job != record.id:
+            other_job += 1
+            continue
         camera_site = thing.camera.get('site') if thing.camera else None
         if record.site and camera_site and camera_site != record.site:
             other_site += 1
@@ -458,6 +509,7 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
             'position': position,
             'offset_seconds': seconds_between(thing.at, record.started_at),
             'duration': thing.duration,
+            'job': thing.job,
             'stage': None,
             'stage_index': None,
             'progress': None,
@@ -484,6 +536,7 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
         for position in ('before', 'during', 'after', 'unknown')
     }
     counts['excluded_other_site'] = other_site
+    counts['excluded_other_job'] = other_job
     basis = time_basis([e for e in ordered if e['position'] == 'during'])
     return {
         'format': TIMELINE_FORMAT,
@@ -498,12 +551,13 @@ def timeline(record: JobRecord, things: Iterable[Shown]) -> Dict[str, Any]:
 
 def time_basis(entries: List[dict]) -> Dict[str, int]:
     """How many of `entries` rest on each kind of time: `captured` (a camera's
-    frame, kept when it was taken), `filed` (a picture put there by a person:
-    when it was filed) and `file_modified` (a library file: when it was last
-    written). The line-up is only as good as these."""
+    frame, kept when it was taken), `recorded` (a camera's recording of the job,
+    from when it started), `filed` (a picture put there by a person: when it was
+    filed) and `file_modified` (a library file: when it was last written). The
+    line-up is only as good as these."""
     return {
         basis: sum(1 for e in entries if e['time_basis'] == basis)
-        for basis in ('captured', 'filed', 'file_modified')
+        for basis in ('captured', 'recorded', 'filed', 'file_modified')
     }
 
 
@@ -548,28 +602,120 @@ def _notes(
 def report(
     record: JobRecord, things: Iterable[Shown], gap_seconds: float = GAP_SECONDS
 ) -> Dict[str, Any]:
-    """The job's report: its stages with their durations and the pictures at
-    each, the counts of pictures, and the stretches of the job nobody took a
-    picture of."""
+    """The job's report: its stages with their durations, the pictures at
+    each and how much of each was recorded; the counts of pictures; the
+    stretches of the job nobody took a picture of; and what the recordings
+    cover."""
     lined = timeline(record, things)
-    during = [e for e in lined['entries'] if e['position'] == 'during']
+    stills = [e for e in lined['entries'] if e['kind'] != 'recording']
+    during = [e for e in stills if e['position'] == 'during']
+    recorded = [
+        e
+        for e in lined['entries']
+        if e['kind'] == 'recording' and e['position'] == 'during'
+    ]
     per_stage = [dict(span, pictures=0) for span in lined['stages']]
     for entry in during:
         if entry['stage_index'] is not None:
             per_stage[entry['stage_index']]['pictures'] += 1
+    covered = _recorded(record, recorded, lined['stages'], gap_seconds)
+    for span, seconds in zip(per_stage, covered.pop('_stages'), strict=True):
+        span['recorded_seconds'] = seconds
     gaps = _gaps(record, during, gap_seconds)
+    counts = {
+        position: sum(1 for e in stills if e['position'] == position)
+        for position in ('before', 'during', 'after', 'unknown')
+    }
+    counts['excluded_other_site'] = lined['counts']['excluded_other_site']
     return {
         'format': REPORT_FORMAT,
         'job': lined['job'],
         'stages': per_stage[:STAGES_MOST],
         'stages_total': len(per_stage),
-        'pictures': lined['counts'],
+        'pictures': counts,
+        'recordings': covered,
         'time_basis': lined['time_basis'],
         'gap_seconds': gap_seconds,
         'gaps': gaps[:GAPS_MOST],
         'gaps_total': len(gaps),
         'notes': lined['notes'],
     }
+
+
+def _segments(entries: List[dict]) -> List[tuple]:
+    """Each recording's span, (start, end), for those with a time and a length."""
+    out = []
+    for e in entries:
+        start = parse_time(e['at'])
+        if start is not None and e['duration']:
+            out.append((start, start + timedelta(seconds=e['duration'])))
+    return out
+
+
+def _union(spans: List[tuple]) -> List[list]:
+    merged: List[list] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def _within(merged: List[list], start: datetime, end: datetime) -> float:
+    """How many seconds of `merged` fall between `start` and `end`."""
+    return round(
+        sum(max(0.0, (min(b, end) - max(a, start)).total_seconds()) for a, b in merged),
+        3,
+    )
+
+
+def _recorded(
+    record: JobRecord, recorded: List[dict], spans: List[dict], limit: float
+) -> Dict[str, Any]:
+    """What the recordings during the job cover: how many segments, how many
+    seconds of the job by any camera and by each, the seconds of each stage
+    (`_stages`, in the stages' order), and the stretches over `limit` seconds
+    no camera recorded. A running job's end is its latest segment's."""
+    segments = _segments(recorded)
+    out: Dict[str, Any] = {
+        'segments': len(recorded),
+        'seconds': 0.0,
+        'job_seconds': None,
+        'cameras': {},
+        'unrecorded': [],
+        'unrecorded_total': 0,
+        '_stages': [0.0 for _ in spans],
+    }
+    if record.started_at is None or not segments:
+        return out
+    start = record.started_at
+    end = record.finished_at or max(b for _, b in segments)
+    merged = _union(segments)
+    out['seconds'] = _within(merged, start, end)
+    out['job_seconds'] = round((end - start).total_seconds(), 3)
+    for name in sorted({(e['camera'] or {}).get('name') or '' for e in recorded}):
+        mine = [e for e in recorded if ((e['camera'] or {}).get('name') or '') == name]
+        out['cameras'][name or 'unnamed'] = _within(_union(_segments(mine)), start, end)
+    out['_stages'] = [
+        _within(merged, parse_time(span['from']), parse_time(span['until']) or end)
+        for span in spans
+    ]
+    holes = []
+    edge = start
+    for a, b in merged + [[end, end]]:
+        if (min(a, end) - edge).total_seconds() > limit:
+            holes.append(
+                {
+                    'from': shown(edge),
+                    'until': shown(min(a, end)),
+                    'seconds': round((min(a, end) - edge).total_seconds(), 3),
+                }
+            )
+        edge = max(edge, b)
+    out['unrecorded'] = holes[:GAPS_MOST]
+    out['unrecorded_total'] = len(holes)
+    return out
 
 
 def _gaps(record: JobRecord, during: List[dict], limit: float) -> List[dict]:
@@ -637,6 +783,88 @@ def timelapse(
         'edl': {'clips': clips},
         'pictures': len(clips),
         'seconds': round(len(clips) * seconds_each, 3),
+    }
+
+
+def cut(
+    record: JobRecord,
+    timeline_entries: List[dict],
+    recording_url: Callable[[str], str],
+    each: float = CUT_EACH,
+    camera: Optional[str] = None,
+) -> Dict[str, Any]:
+    """An edit alfred's project model holds, cut against the job: for each
+    stage alfred knows, in order, up to `each` seconds of what a camera
+    recorded in it, from the stage's first recorded moment. Each stretch is a
+    `video` clip naming its segment where the hub serves it (`recording_url`),
+    with the point in the segment it starts from (`inpoint`) and stops at
+    (`outpoint`). `camera` takes one camera's recordings alone.
+
+    It names media and times, nothing more: no file is opened, nothing is
+    encoded, and the recordings stay where the hub keeps them.
+    """
+    segments = sorted(
+        (
+            e
+            for e in timeline_entries
+            if e['kind'] == 'recording'
+            and e['position'] == 'during'
+            and e['path']
+            and e['at']
+            and e['duration']
+            and (camera is None or (e['camera'] or {}).get('name') == camera)
+        ),
+        key=lambda e: e['at'],
+    )
+    ends = [b for _, b in _segments(segments)]
+    end = record.finished_at or (max(ends) if ends else None)
+    clips: List[Dict[str, Any]] = []
+    shown_stages = []
+    at = 0.0
+    for span in stages(record):
+        if span['stage'] is None:
+            continue  # time nobody read: no stage to show it as
+        start = span['_from']
+        stop = parse_time(span['until']) or end
+        left, used = each, 0
+        for e in segments:
+            if stop is None or left <= 0:
+                break
+            began = parse_time(e['at'])
+            low = max(start, began)
+            high = min(stop, began + timedelta(seconds=e['duration']))
+            if high <= low:
+                continue
+            length = min((high - low).total_seconds(), left)
+            inpoint = (low - began).total_seconds()
+            clips.append(
+                {
+                    'type': 'video',
+                    'name': recording_url(e['path']),
+                    'start': round(at, 3),
+                    'duration': round(length, 3),
+                    'inpoint': round(inpoint, 3),
+                    'outpoint': round(inpoint + length, 3),
+                }
+            )
+            at += length
+            left -= length
+            used += 1
+        shown_stages.append(
+            {
+                'stage': span['stage'],
+                'from': span['from'],
+                'shown_seconds': round(each - left, 3),
+                'clips': used,
+            }
+        )
+    return {
+        'format': CUT_FORMAT,
+        'edl': {'clips': clips},
+        'stages': shown_stages,
+        'each': each,
+        'camera': camera,
+        'seconds': round(at, 3),
     }
 
 

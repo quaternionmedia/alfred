@@ -16,9 +16,11 @@ from alfred.core.utils.workshop import BODY_MOST
 from alfred.core.utils.workshop_record import (
     JobRecord,
     clip_from_file,
+    cut,
     fit,
     parse_time,
     pictures_from,
+    recordings_from,
     report,
     stages,
     timeline,
@@ -27,11 +29,14 @@ from tests.unit.workshop_world import (
     ENDED_AT,
     JOB_ID,
     PICTURES,
+    RECORDINGS,
     SAMPLES,
+    SITE,
     at,
     ended,
     job,
     picture,
+    recording,
 )
 
 
@@ -237,13 +242,23 @@ class TestTheTimeBasis:
 
     def test_the_report_counts_what_each_picture_in_the_job_rests_on(self):
         made = report(watched(), pictures_from(PICTURES))
-        assert made['time_basis'] == {'captured': 5, 'filed': 1, 'file_modified': 0}
+        assert made['time_basis'] == {
+            'captured': 5,
+            'recorded': 0,
+            'filed': 1,
+            'file_modified': 0,
+        }
 
     def test_pictures_outside_the_job_are_not_counted(self):
         made = report(
             watched(), pictures_from([picture('19:55:00'), picture('20:40:00')])
         )
-        assert made['time_basis'] == {'captured': 0, 'filed': 0, 'file_modified': 0}
+        assert made['time_basis'] == {
+            'captured': 0,
+            'recorded': 0,
+            'filed': 0,
+            'file_modified': 0,
+        }
 
     def test_a_clip_adds_to_the_files_time(self):
         clip = clip_from_file('videos/a.mp4', parse_time(at('20:10:00')), None)
@@ -587,3 +602,106 @@ class TestTheTimelapse:
 
         edl = Edl(**self.made()['edl'])
         assert [c.type for c in edl.clips] == ['image'] * 6
+
+
+class TestRecordings:
+    """A camera's recordings of the job, as the hub's `recordings` surface lists
+    them: lined up by the job they name, their coverage reported, and a cut made
+    of a few seconds of each stage."""
+
+    def test_a_segment_is_read_with_its_job_its_start_and_its_length(self):
+        [shown] = recordings_from([recording('20:05:00', seconds=42.5)])
+        assert (shown.kind, shown.time_basis, shown.source, shown.duration) == (
+            'recording',
+            'recorded',
+            'apothecary.recordings',
+            42.5,
+        )
+        assert shown.job == JOB_ID and shown.camera == {
+            'site': SITE,
+            'name': 'camera_1',
+        }
+        assert shown.path.endswith('-garage--camera_1.webm')
+        # What does not carry a path is not a recording.
+        assert recordings_from([{'job': JOB_ID}, 'nonsense']) == []
+
+    def test_another_job_s_segment_is_left_out_whatever_its_time(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        assert lined['counts']['excluded_other_job'] == 1
+        assert all(e['job'] == JOB_ID for e in lined['entries'])
+        # A segment stands at the stage it started in.
+        first = lined['entries'][0]
+        assert (first['at'], first['stage'], first['position']) == (
+            at('20:00:30'),
+            'heating',
+            'during',
+        )
+        assert lined['time_basis']['recorded'] == len(RECORDINGS) - 1
+
+    def test_the_report_says_what_the_recordings_cover_and_leaves_the_pictures_as_they_were(
+        self,
+    ):
+        alone = report(watched(), pictures_from(PICTURES))
+        both = report(watched(), pictures_from(PICTURES) + recordings_from(RECORDINGS))
+        assert both['pictures'] == alone['pictures']
+        assert both['gaps'] == alone['gaps']
+        made = both['recordings']
+        assert made['segments'] == len(RECORDINGS) - 1
+        # 20:00:30 to 20:10:30 and 20:20 to 20:30, of a half-hour job.
+        assert (made['seconds'], made['job_seconds']) == (1200.0, 1800.0)
+        assert made['cameras'] == {'camera_1': 1200.0, 'camera_2': 60.0}
+        # The half minute before the first segment is under a gap; the ten minutes
+        # between the two runs are not.
+        assert made['unrecorded'] == [
+            {'from': at('20:10:30'), 'until': at('20:20:00'), 'seconds': 570.0}
+        ]
+        by_stage = {s['stage']: s['recorded_seconds'] for s in both['stages']}
+        assert by_stage['starting'] == 0.0
+        assert by_stage['heating'] == 150.0  # 20:00:30 to 20:03:00
+        assert by_stage['finishing'] == 60.0  # 20:29:00 to 20:30:00
+
+    def test_a_job_nobody_recorded_reports_nothing_recorded(self):
+        made = report(watched(), pictures_from(PICTURES))['recordings']
+        assert (made['segments'], made['seconds'], made['cameras']) == (0, 0.0, {})
+        assert made['unrecorded'] == [] and made['job_seconds'] is None
+
+    def test_the_cut_shows_a_few_seconds_of_each_stage_from_where_it_was_recorded(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], lambda path: f'hub/{path}', each=5.0)
+        assert made['format'] == 'alfred.job-cut/1'
+        shown = {s['stage']: s for s in made['stages']}
+        # starting has no recording; heating starts half a minute in, as recorded.
+        assert shown['starting']['shown_seconds'] == 0.0
+        assert [s['shown_seconds'] for s in made['stages'][1:]] == [5.0, 5.0, 5.0]
+        clips = made['edl']['clips']
+        assert [c['type'] for c in clips] == ['video'] * 3
+        heating, printing, finishing = clips
+        assert heating['name'] == 'hub/' + recording('20:00:30')['path']
+        assert (heating['inpoint'], heating['outpoint'], heating['start']) == (
+            0.0,
+            5.0,
+            0.0,
+        )
+        # printing began at 20:03, half a minute into the segment from 20:02:30.
+        assert printing['name'] == 'hub/' + recording('20:02:30')['path']
+        assert (printing['inpoint'], printing['outpoint']) == (30.0, 35.0)
+        assert finishing['name'] == 'hub/' + recording('20:29:00')['path']
+        assert finishing['start'] == 10.0 and made['seconds'] == 15.0
+
+    def test_the_cut_takes_one_camera_alone_and_crosses_a_segment_s_end(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], str, each=90.0, camera='camera_2')
+        # camera_2 recorded 20:05 to 20:06 alone: all of it, in printing.
+        assert [(s['stage'], s['shown_seconds']) for s in made['stages']] == [
+            ('starting', 0.0),
+            ('heating', 0.0),
+            ('printing', 60.0),
+            ('finishing', 0.0),
+        ]
+        many = cut(watched(), lined['entries'], str, each=90.0, camera='camera_1')
+        heating = [c for c in many['edl']['clips'] if c['start'] < 90.0]
+        # 90 s of heating from 20:00:30 runs over two segments.
+        assert [(c['inpoint'], c['outpoint']) for c in heating] == [
+            (0.0, 60.0),
+            (0.0, 30.0),
+        ]

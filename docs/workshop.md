@@ -1,11 +1,12 @@
 # The workshop
 
 alfred can watch a workshop. A sibling app, apothecary, drives a 3D printer and
-a CNC router and keeps what it knows as *surfaces*: its jobs, and the pictures
-its cameras took. alfred reads those, lines the pictures up against the stages
-of each job, and keeps the result as the record of the job: a timeline of which
-picture shows which stage, from which a timelapse or a report of the print can
-be made.
+a CNC router and keeps what it knows as *surfaces*: its jobs, the pictures its
+cameras took, and what its cameras recorded during a job. alfred reads those,
+lines the pictures and the recordings up against the stages of each job, and
+keeps the result as the record of the job: a timeline of which picture or
+recording shows which stage, from which a report, a timelapse or a cut of the
+job by its stages can be made.
 
 **alfred drives nothing.** It sends no machine command, ever. It makes two
 kinds of request of the hub, and the adapter (`alfred/core/utils/workshop.py`)
@@ -93,9 +94,18 @@ readable time, or a time with no zone, is `unknown`: it is placed nowhere and
 no time is made up for it.
 
 Because that time is a file's, the timeline and the report count how many of the
-pictures in the job rest on each kind (`time_basis`: `captured`, `filed`,
-`file_modified`), and a note says how many rest on a file's time, not a
+pictures in the job rest on each kind (`time_basis`: `captured`, `recorded`,
+`filed`, `file_modified`), and a note says how many rest on a file's time, not a
 camera's: that is how much to trust the line-up.
+
+The `recordings` surface lists each segment a camera recorded while a job ran:
+the job's id, the camera, when the segment started by the hub's clock, and how
+long it runs (`time_basis: recorded`). A segment is lined up with the job it
+names and with no other, whatever its time, so two machines' jobs at once keep
+their own; another job's segment is left out and counted
+(`excluded_other_job`). It stands at the stage it started in. A hub that keeps
+no recordings names no such surface: alfred then reads and follows the jobs
+and the pictures alone, and `GET /workshop` says `recordings_known: null`.
 
 ## The page
 
@@ -125,6 +135,7 @@ watcher holds; none is stored.
 | `GET /workshop/jobs/{id}/timeline` | the job's stages and every picture in time order, with its place against the job and the stage and progress it stands at |
 | `GET /workshop/jobs/{id}/report` | the stages with their durations and pictures, counts, what the pictures' times rest on, and the gaps with no picture |
 | `GET /workshop/jobs/{id}/timelapse` | the job's pictures as an edit: [A timelapse](#a-timelapse) |
+| `GET /workshop/jobs/{id}/cut` | the job's recordings as an edit, a few seconds of each stage: [A cut by stage](#a-cut-by-stage) |
 
 `GET /workshop/jobs/{id}/timeline` and `.../report` answer 503
 `workshop_missing` with no hub, and 404 `not_found` for a job alfred was not
@@ -168,7 +179,12 @@ no camera. `notes` says what the record does not know.
 The report is the timeline folded: the same `job` and `notes`; each stage with
 the number of pictures during it (`pictures`); the `pictures` counts; and the
 `gaps`, each `{from, until, seconds, after_picture, before_picture}`, null at
-the job's start or end. `stages` is cut at 200 and `gaps` at 50, with
+the job's start or end. Each stage also says its `recorded_seconds`, and
+`recordings` says what the recordings cover: how many `segments`, the
+`seconds` of the job any camera recorded against its `job_seconds`, the seconds
+by each of the `cameras`, and the `unrecorded` stretches longer than
+`gap_seconds`, each `{from, until, seconds}`. A running job's end is its latest
+segment's. The pictures' counts and gaps leave the recordings out. `stages` is cut at 200 and `gaps` at 50, with
 `stages_total` and `gaps_total` saying how many there were.
 
 ## What is kept
@@ -239,3 +255,22 @@ reach it:
 Clips from alfred's own library, and a timelapse that is saved or rendered by
 the route itself, are not built.
 
+## A cut by stage
+
+`GET /workshop/jobs/{id}/cut` answers an edit alfred's project model can hold,
+cut against the job: for each stage alfred knows, in order, up to `each` seconds
+(default 5) of what a camera recorded in it, from the stage's first recorded
+moment. Each stretch is a `video` clip naming its segment where the hub serves
+it (`<hub>/photos/recordings/file?path=…`), with the point in the segment to
+start from (`inpoint`) and to stop at (`outpoint`); a stretch that runs past a
+segment's end goes on in the next. `camera` takes one camera's recordings
+alone. `stages` says how many seconds of each stage are shown, 0 for a stage
+no camera recorded. It is names and times: alfred opens no recording and
+renders nothing.
+
+`renderable` and `problems` are the timelapse's: a render fetches each segment
+by URL, so the hub's host must be in `ALFRED_REMOTE_MEDIA_HOSTS` and the
+renderer must reach the hub. Rendering or previewing it fetches the hub's
+recordings into the renderer, which apothecary's *personal data stays on the
+device* record (qm#121) holds open until it is ratified: the cut is made and
+named; what renders it waits on that record.
