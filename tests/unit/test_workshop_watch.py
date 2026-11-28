@@ -459,6 +459,38 @@ class TestRecordings:
             None,
         )
 
+    @pytest.mark.parametrize(
+        'reply',
+        [
+            (500, {'detail': 'it broke'}),
+            (403, {'detail': 'not for you'}),
+            (200, {'surface': 'recordings', 'snapshot': {'recordings': 'nonsense'}}),
+        ],
+        ids=['a-500', 'another-4xx', 'a-malformed-snapshot'],
+    )
+    def test_recordings_that_do_not_read_leave_the_rest_of_the_cycle_whole(
+        self, hub, reply
+    ):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        hub.recordings_reply = reply
+        watcher = Watcher()
+        watcher.take_recordings(RECORDINGS[:2])  # as they were last read
+        watcher.cycle()  # the stream says the job ended
+        followed = [q for m, p, q in hub.requests if p == '/surfaces/events'][0]
+        assert followed['names'] == 'jobs,pictures'
+        # The jobs were taken, the stream followed and the ended job said.
+        assert watcher.record(JOB_ID).outcome == 'done'
+        assert [p['key'] for p in hub.posted] == [JOB_ID]
+        state = watcher.state()
+        assert (state['reachable'], state['last_error']) == (True, None)
+        assert state['recordings_error'] and state['recordings_known'] == 2
+        # The next read that answers takes them, and the note goes.
+        hub.recordings_reply, hub.recordings = None, RECORDINGS
+        watcher.cycle()
+        state = watcher.state()
+        assert state['recordings_error'] is None
+        assert state['recordings_known'] == len(RECORDINGS)
+
     def test_a_segment_kept_is_added_and_one_forgotten_is_dropped(self):
         watcher = Watcher()
         watcher.take_recordings(RECORDINGS[:2])

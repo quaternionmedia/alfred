@@ -80,6 +80,8 @@ class Watcher:
         self.pictures: List[dict] = []
         # The hub's recordings, or None from a hub that keeps none.
         self.recordings: Optional[List[dict]] = None
+        # Why the hub's recordings did not read at the last cycle, or None.
+        self.recordings_error: Optional[str] = None
         self.reports: Dict[str, Dict[str, Any]] = {}
         self.reachable: Optional[bool] = None
         self.last_error: Optional[str] = None
@@ -319,14 +321,25 @@ class Watcher:
         self.restore()
         jobs = workshop.read_jobs()
         pictures = workshop.read_pictures()
-        recordings = workshop.read_recordings()
+        # The recordings are the hub's to keep or not: a read of them that fails
+        # is noted, and the jobs and the pictures are taken and followed without.
+        try:
+            recordings, recordings_error = workshop.read_recordings(), None
+        except workshop.NoWorkshop:
+            raise
+        except workshop.WorkshopError as exc:
+            recordings, recordings_error = None, str(exc)
         with self.lock:
             self.reachable, self.last_error = True, None
             self.last_read_at = self.clock()
+            self.recordings_error = recordings_error
         self.take_jobs(jobs)
         self.take_pictures(pictures)
-        self.take_recordings(recordings)
-        # A hub that keeps no recordings would refuse the stream that named them.
+        if recordings_error is None:
+            self.take_recordings(recordings)
+        # A hub that keeps no recordings would refuse the stream that named them;
+        # one whose recordings did not read is followed without them, and they are
+        # read again next cycle, as they stood when last read until then.
         names = ('jobs', 'pictures') + (() if recordings is None else ('recordings',))
         try:
             for event in workshop.follow(names, config.WORKSHOP_POLL):
@@ -411,6 +424,7 @@ class Watcher:
                 'recordings_known': (
                     None if self.recordings is None else len(self.recordings)
                 ),
+                'recordings_error': self.recordings_error,
                 'jobs': running + rest,
                 'reports': {k: dict(v) for k, v in self.reports.items()},
             }

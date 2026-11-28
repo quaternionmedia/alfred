@@ -107,7 +107,11 @@ names and with no other, whatever its time, so two machines' jobs at once keep
 their own; another job's segment is left out and counted
 (`excluded_other_job`). It stands at the stage it started in. A hub that keeps
 no recordings names no such surface: alfred then reads and follows the jobs
-and the pictures alone, and `GET /workshop` says `recordings_known: null`.
+and the pictures alone, and `GET /workshop` says `recordings_known: null`. A
+read of them that fails another way (another 4xx, a 5xx, a snapshot that lists
+no recordings) is said as `recordings_error`: the jobs and the pictures are
+still read and followed and the ended jobs said, the recordings stand as they
+were last read, and they are read again at the next cycle.
 
 ## The page
 

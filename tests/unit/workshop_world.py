@@ -175,6 +175,7 @@ class StubHub:
         self.jobs = []
         self.pictures = []
         self.recordings = None  # None: a hub that keeps no recordings answers 404
+        self.recordings_reply = None  # (status, body): the recordings answer this
         self.observed = []
         self.stream_text = STREAM
         self.observe_status = 201
@@ -210,6 +211,8 @@ class StubHub:
             '/surfaces/pictures': ('pictures', self.pictures),
             '/surfaces/contributed': ('observations', self.observed),
         }.get(path)
+        if path == '/surfaces/recordings' and self.recordings_reply is not None:
+            return self.recordings_reply
         if path == '/surfaces/recordings' and self.recordings is not None:
             key = ('recordings', self.recordings)
         if key is None:
