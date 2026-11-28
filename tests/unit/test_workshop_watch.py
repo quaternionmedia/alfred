@@ -696,6 +696,73 @@ class TestWhatIsSaidAcrossProcesses:
                 4,
             )
 
+    def test_two_processes_each_ending_its_cycle_say_each_late_segment_once(self, hub):
+        # Both read the store as their cycles start and say as they end, one after
+        # the other: the second reads what the first said just before it says it.
+        store = MemoryStore()
+        one, two = self.watched(store), self.watched(store)
+        self.cycle(one, RECORDINGS[:3])
+        two.restore()
+        late = RECORDINGS[:3]
+        for camera in ('camera_3', 'camera_4'):
+            late = late + [recording('20:29:30', camera=camera)]
+            one.restore()
+            two.restore()
+            for watcher in (one, two):
+                watcher.take_recordings(list(late))
+                watcher.say_finished()
+                watcher.persist()
+        assert len(hub.posted) == 1 + 2
+        for watcher in (one, two):
+            said = watcher.reports[JOB_ID]
+            assert (said['state'], said['revisions'], said['segments']) == (
+                'posted',
+                2,
+                5,
+            )
+
+    def test_a_try_to_say_it_again_that_is_refused_keeps_the_report_the_hub_holds(
+        self, hub
+    ):
+        store = MemoryStore()
+        watcher = self.watched(store)
+        self.cycle(watcher, RECORDINGS[:3])
+        hub.observe_status = 422
+        one_late = RECORDINGS[:3] + [recording('20:29:30', camera='camera_3')]
+        self.cycle(watcher, one_late)
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['revisions']) == ('refused', 1)
+        assert said['held'] == {'revisions': 0, 'segments': 3}
+        # Another process reads the same: refused, and what the hub holds.
+        other = Watcher(self.clock, store)
+        other.restore()
+        assert other.reports[JOB_ID]['held'] == {'revisions': 0, 'segments': 3}
+        # A segment later still is said again, as the hub holds a report of the job.
+        hub.observe_status = 201
+        self.cycle(watcher, one_late + [recording('20:29:45', camera='camera_4')])
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['revisions'], said['held']) == (
+            'posted',
+            2,
+            {'revisions': 2, 'segments': 5},
+        )
+        assert len(hub.posted) == 3
+
+    def test_after_a_restart_a_late_segment_says_it_again(self, hub):
+        store = MemoryStore()
+        self.cycle(self.watched(store), RECORDINGS[:3])
+        hub.observed = [{'key': JOB_ID, 'by': 'alfred', 'surface': 'jobs'}]
+        restarted = Watcher(self.clock, store)
+        restarted.learn_what_was_said()
+        restarted.restore()
+        self.cycle(restarted, RECORDINGS[:3])
+        assert len(hub.posted) == 1  # said once, not again for the restart
+        self.cycle(
+            restarted, RECORDINGS[:3] + [recording('20:29:30', camera='camera_3')]
+        )
+        assert len(hub.posted) == 2
+        assert restarted.reports[JOB_ID]['revisions'] == 1
+
     def test_a_try_to_say_it_again_that_fails_is_given_up_on(self, hub):
         store = MemoryStore()
         watcher = self.watched(store)
@@ -781,6 +848,29 @@ class TestOneThingAlfredCannotTake:
         watcher.take_jobs([job('printing', 0.5), job('printing', 0.5, job_id=other)])
         assert watcher.record(JOB_ID) is None and watcher.record(other) is not None
         assert watcher.state()['jobs_not_taken'] == 1
+
+    def test_a_job_it_cannot_take_each_cycle_is_one_job_logged_once(
+        self, monkeypatch, caplog
+    ):
+        real = JobRecord.see
+
+        def see(record, job_, *args, **kwargs):
+            if record.id == JOB_ID:
+                raise TypeError('no')
+            return real(record, job_, *args, **kwargs)
+
+        monkeypatch.setattr(JobRecord, 'see', see)
+        watcher = Watcher()
+        for _ in range(5):
+            watcher.take_jobs([job('printing', 0.5)])
+        assert watcher.state()['jobs_not_taken'] == 1
+        assert (
+            len([r for r in caplog.records if 'could not be taken' in r.message]) == 1
+        )
+        # Taken at last, it is no longer counted.
+        monkeypatch.setattr(JobRecord, 'see', real)
+        watcher.take_jobs([job('printing', 0.6)])
+        assert watcher.state()['jobs_not_taken'] == 0
 
     def test_a_stored_record_it_cannot_read_is_left_out_and_the_rest_are_read(
         self, monkeypatch

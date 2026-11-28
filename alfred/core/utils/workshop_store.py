@@ -8,7 +8,9 @@ things the watcher asks of one:
 - `load()` -- every stored record, as dicts;
 - `save(record, said)` -- this process's record of a job, *merged* with what is
   stored, so that two api processes watching one hub add to each other's reads
-  and neither takes the other's away (`merged`).
+  and neither takes the other's away (`merged`);
+- `said(job_id)` -- what is stored as said of one job, read just before the
+  watcher says it.
 
 alfred has no mode without MongoDB: the api initialises Beanie at startup
 and `/health` reports the database, so the watcher always has somewhere to
@@ -79,6 +81,12 @@ class RecordStore:
 
     def load(self) -> List[Dict[str, Any]]:
         return list(self.collection().find({}, {'_id': 0}))
+
+    def said(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """What is stored as said of one job, or None."""
+        doc = self.collection().find_one({'job_id': job_id}, {'_id': 0, 'said': 1})
+        said = (doc or {}).get('said')
+        return said if isinstance(said, dict) else None
 
     def save(self, record: JobRecord, said: Optional[Dict[str, Any]] = None) -> None:
         collection = self.collection()

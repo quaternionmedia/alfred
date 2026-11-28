@@ -256,15 +256,20 @@ Where the hub keeps recordings, the report waits 20 seconds after the job's end
 camera's last segment at its next read of the board after the end, and sends it
 then. A segment of the job that arrives later still makes the report said
 again, as a newer observation of the job, at most twice (`REVISIONS`); the
-hub keeps both and reads them newest first. `reports` says how many segments
-the posted one counted (`segments`) and how many times it was said again
-(`revisions`). A report said before alfred started is not said again. A try
-to say it again that does not arrive is tried and given up on as any request
-is. What each api process said of a job, or tried to, is kept in the store and
-read back by the others at their next cycle, the one further on taken (said
-again more times, else posted, else tried more), so a late segment is said
-again once whichever process says it; two that both say it before either has
-read the other can each say it.
+hub keeps both and reads them newest first. `reports` says, of the latest try,
+how many segments its report counted (`segments`) and how many times the report
+was said again (`revisions`), and apart from it the newest report the hub holds
+(`held`: its revision and segments), so a try to say it again that is refused,
+fails or is given up on still shows the report the hub has, and a segment later
+still says it again. A try that does not arrive is tried and given up on as any
+request is. A report said before alfred started is not said again for the
+restart; the store keeps what it counted, so a segment of the job that arrives
+after the restart says it again as any late segment does. What was said of a
+job, or tried, is kept in the store as soon as it is said, and read from it
+again just before the job is said (the one further on taken: said again more
+times, else posted, else tried more), so two api processes say each report
+once; two that post in the same moment, before either has kept its own, can
+each say it.
 
 The hub answers 401 if it wants alfred's member token and was not given one (or
 the wrong one: `ALFRED_WORKSHOP_TOKEN`), 403 if it does not list alfred as a

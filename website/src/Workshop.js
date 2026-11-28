@@ -93,7 +93,10 @@ const said = (state, id) => {
   const r = state.reports[id]
   if (!r) return ''
   const word = r.state === 'refused' ? `refused (${r.status || '—'})` : r.state.replace('_', ' ')
-  return r.revisions ? `${word}, said again ${r.revisions === 1 ? 'once' : `${r.revisions} times`}` : word
+  const again = n => (n ? `, said again ${n === 1 ? 'once' : `${n} times`}` : '')
+  // The report the hub holds, apart from a later try to say it again that did not land.
+  if (r.state !== 'posted' && r.held) return `posted${again(r.held.revisions)}; a try to say it again ${word}`
+  return `${word}${again(r.revisions)}`
 }
 
 /** Seconds as a person reads them, or a dash where they are not known. */

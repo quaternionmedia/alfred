@@ -101,9 +101,9 @@ class Watcher:
         self.missed = 0
         self.unreadable = 0
         self.stale = False
-        # Jobs, or stored records, alfred could not take: each left out, the rest
-        # taken.
-        self.not_taken = 0
+        # The jobs, by id, whose job or stored record alfred could not take: each
+        # left out, the rest taken, and each logged once.
+        self.not_taken: set = set()
         # Cycles in a row that ended in a fault of alfred's own; 0 after one that did not.
         self.faults = 0
 
@@ -180,11 +180,17 @@ class Watcher:
         try:
             record.see(job, seen_at, source)
         except Exception:  # noqa: BLE001 - one job alfred cannot take, not the watching
-            log.exception('job %s could not be taken', job['id'])
-            self.not_taken += 1
+            self._not_taken(job['id'], 'job %s could not be taken')
             return
+        self.not_taken.discard(job['id'])
         self.records[job['id']] = record
         self.dirty.add(job['id'])
+
+    def _not_taken(self, job_id: str, what: str) -> None:
+        """A job left out: logged whole the first time, and counted once."""
+        if job_id not in self.not_taken:
+            log.exception(what, job_id)
+        self.not_taken.add(job_id)
 
     def _trim(self) -> None:
         if len(self.records) <= JOBS_MOST:
@@ -200,24 +206,22 @@ class Watcher:
     def finished(self) -> List[JobRecord]:
         """The jobs alfred saw run, and that have ended, with nothing said of
         them yet, an attempt to be made again, or segments of theirs kept since
-        their report was posted (`REVISIONS` times at most). Where the hub keeps
-        recordings, a job's first report waits `GRACE_SECONDS` after its end, by
-        alfred's clock against the hub's end, for the segment the page keeps last.
-        A job first met already ended has no stages to report and is left
-        alone."""
+        their report was last tried (`REVISIONS` times at most), where the hub
+        holds one of its reports. Where the hub keeps recordings, a job's first
+        report waits `GRACE_SECONDS` after its end, by alfred's clock against the
+        hub's end, for the segment the page keeps last. A job first met already
+        ended has no stages to report and is left alone."""
         now = self.clock()
         with self.lock:
-            due = []
-            for record in self.records.values():
-                if record.running or not record.seen_running:
-                    continue
-                said = self.reports.get(record.id, {})
-                if said.get('state') in (None, 'failed'):
-                    if not self._waiting(record, now):
-                        due.append(record)
-                elif self._recorded_since(record, said):
-                    due.append(record)
-            return due
+            return [r for r in self.records.values() if self._is_due(r, now)]
+
+    def _is_due(self, record: JobRecord, now: datetime) -> bool:
+        if record.running or not record.seen_running:
+            return False
+        said = self.reports.get(record.id, {})
+        if said.get('state') in (None, 'failed'):
+            return not self._waiting(record, now)
+        return self._recorded_since(record, said)
 
     def _waiting(self, record: JobRecord, now: datetime) -> bool:
         return (
@@ -233,27 +237,62 @@ class Watcher:
             return None
         return sum(1 for r in self.recordings if r.get('job') == job_id)
 
+    @staticmethod
+    def _held(said: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The newest of the job's reports the hub holds, `{revisions, segments}`,
+        or None: kept apart from the latest try, which may have failed."""
+        if isinstance(said.get('held'), dict):
+            return said['held']
+        if said.get('state') == 'posted':
+            return {
+                'revisions': said.get('revisions') or 0,
+                'segments': said.get('segments'),
+            }
+        return None
+
     def _recorded_since(self, record: JobRecord, said: Dict[str, Any]) -> bool:
-        """Whether segments of the job arrived after its report was posted, and
-        it may be said again."""
+        """Whether segments of the job arrived after its report was last tried,
+        the hub holding one of them, and it may be said again."""
         now = self._segments_of(record.id)
+        counted = said.get('segments')
         return (
-            said.get('state') == 'posted'
-            and isinstance(said.get('segments'), int)
-            and said.get('revisions', 0) < REVISIONS
+            self._held(said) is not None
+            and said.get('state') in ('posted', 'refused', 'gave_up')
+            and isinstance(counted, int)
+            and (said.get('revisions') or 0) < REVISIONS
             and now is not None
-            and now > said['segments']
+            and now > counted
         )
+
+    def _still_due(self, record: JobRecord) -> bool:
+        """Whether the job is still to be said, by what the store says was said
+        of it now: another process may have said it since this one last read.
+        A store that does not answer leaves it to this process's own word."""
+        if self.store is None:
+            return True
+        try:
+            stored = self.store.said(record.id)
+        except Exception:  # noqa: BLE001 - noted at the next persist, as any
+            return True
+        with self.lock:
+            if later(stored, self.reports.get(record.id)):
+                self.reports[record.id] = dict(stored)
+            return self._is_due(record, self.clock())
 
     def say_finished(self) -> None:
         """Say what the record of each finished job shows: one observation
         each, kept by the hub or refused with its reason, and a newer one of the
-        same job when segments of it arrived after the first was posted."""
+        same job when segments of it arrived after the last was tried. What was
+        said of each is read from the store just before, and kept in it at once,
+        so two processes say each once."""
         for record in self.finished():
+            if not self._still_due(record):
+                continue
             prior = self.reports.get(record.id, {})
-            again = prior.get('state') == 'posted'
+            again = prior.get('state') not in (None, 'failed')
             tried = 1 if again else prior.get('attempts', 0) + 1
-            revisions = prior.get('revisions', 0) + (1 if again else 0)
+            revisions = (prior.get('revisions') or 0) + (1 if again else 0)
+            held = self._held(prior)
             try:
                 with self.lock:
                     unread = self.recordings_unread()
@@ -283,7 +322,9 @@ class Watcher:
                     tried,
                     prior.get('segments'),
                     revisions,
+                    held,
                 )
+                self.persist()
                 continue
             try:
                 workshop.observe(at=when, key=record.id, body=body)
@@ -300,14 +341,9 @@ class Watcher:
                 outcome = {'state': 'refused', 'status': None, 'why': str(exc)}
             else:
                 outcome = {'state': 'posted'}
-            posted = outcome['state'] == 'posted'
-            self._said(
-                record.id,
-                outcome,
-                tried,
-                segments if posted else prior.get('segments'),
-                revisions,
-            )
+                held = {'revisions': revisions, 'segments': segments}
+            self._said(record.id, outcome, tried, segments, revisions, held)
+            self.persist()  # at once: another process reads it before it says the same
 
     def _said(
         self,
@@ -316,16 +352,20 @@ class Watcher:
         tried: int,
         segments: Optional[int] = None,
         revisions: int = 0,
+        held: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Keep what was said of a job: the outcome, the attempts, when; the
-        segments of it the posted report counted, where the hub keeps any; and
-        how many times it was said again."""
+        """Keep what was said of a job: the latest try's outcome, its attempts,
+        when, and the segments of the job its report counted, where the hub keeps
+        any; how many times it was said again; and the newest report the hub
+        holds (`held`), whatever became of a later try."""
         with self.lock:
             said = {**outcome, 'attempts': tried, 'at': self.clock().isoformat()}
             if segments is not None:
                 said['segments'] = segments
             if revisions:
                 said['revisions'] = revisions
+            if held is not None:
+                said['held'] = dict(held)
             self.reports[job_id] = said
             self.dirty.add(job_id)
 
@@ -393,7 +433,10 @@ class Watcher:
                     else:
                         mine.merge(stored)
                 except Exception:  # noqa: BLE001 - one record, not the rest
-                    log.exception('a stored workshop record could not be read')
+                    self._not_taken(
+                        str(doc.get('job_id')),
+                        'the stored record of job %s could not be read',
+                    )
                     left += 1
                     continue
                 # What another process said, or tried to, since this one last
@@ -403,7 +446,6 @@ class Watcher:
                 if later(said, self.reports.get(stored.id)):
                     self.reports[stored.id] = dict(said)
             self._trim()
-            self.not_taken += left
             self.store_error = (
                 f"{left} stored record{'' if left == 1 else 's'} could not be read"
                 if left
@@ -519,7 +561,7 @@ class Watcher:
                 'poll_seconds': config.WORKSHOP_POLL,
                 'missed_events': self.missed,
                 'unreadable_events': self.unreadable,
-                'jobs_not_taken': self.not_taken,
+                'jobs_not_taken': len(self.not_taken),
                 'faults': self.faults,
                 'stored': self.store is not None,
                 'store_error': self.store_error,

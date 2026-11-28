@@ -261,6 +261,12 @@ class MemoryStore:
             raise ConnectionError('the database is down')
         return [dict(d) for d in self.documents.values()]
 
+    def said(self, job_id):
+        if self.down:
+            raise ConnectionError('the database is down')
+        said = (self.documents.get(job_id) or {}).get('said')
+        return dict(said) if isinstance(said, dict) else None
+
     def save(self, record, said=None):
         from alfred.core.utils.workshop_store import merged
 

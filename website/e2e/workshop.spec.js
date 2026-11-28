@@ -172,6 +172,15 @@ test.describe('the workshop', () => {
     await expect(page.locator('#workshop-status')).toContainText(why)
   })
 
+  test('a report the hub holds is shown apart from a later try to say it again that was refused', async ({ authedPage: page }) => {
+    const reports = {
+      [JOB]: { state: 'refused', status: 422, attempts: 1, revisions: 1, segments: 22, held: { revisions: 0, segments: 21 } },
+    }
+    await answerWorkshop(page, { ...answers.state, reports })
+    await page.goto('/#!/workshop')
+    await expect(page.locator(`.workshop-job[data-job="${JOB}"]`)).toContainText('posted; a try to say it again refused (422)')
+  })
+
   test('with no hub it says why and lists nothing', async ({ authedPage: page }) => {
     await answerWorkshop(page, {
       ...answers.state,
