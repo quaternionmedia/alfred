@@ -68,6 +68,11 @@ CUT_EACH = 5.0
 # kept to the millisecond would be.
 CLIP_LEAST = 0.1
 
+# Two stretches of a cut this close in the job's time, in seconds, are one shot. The
+# hub dates a segment by its arrival less its length, so the next of a camera's
+# segments begins tens of milliseconds (an upload's time) after the last one ends.
+JOIN_GAP = 1.0
+
 # What a reader is told, so nobody has to know the fold to read the record.
 NOTE = (
     "What the record shows of what the hub and its cameras gave alfred: stages "
@@ -941,8 +946,8 @@ def cut(
     The stretches go forward in the job's time and never back: where cameras'
     segments overlap, each stretch starts where the one before it stopped. A
     stretch shorter than `CLIP_LEAST` is not cut. A stretch that goes on where
-    the one before stopped is one shot, with no fade between the two
-    (`fadeOut` and `fadeIn` 0); otherwise each clip keeps the renderer's
+    the one before stopped, within `JOIN_GAP`, is one shot, with no fade
+    between the two (`fadeOut` and `fadeIn` 0); otherwise each clip keeps the renderer's
     fades. `types` counts the clips by their segment's media type, as the hub
     lists it.
 
@@ -994,9 +999,9 @@ def cut(
                 'inpoint': round(inpoint, 3),
                 'outpoint': round(inpoint + length, 3),
             }
-            if used and abs((low - cursor).total_seconds()) < 0.001:
-                # It goes on where the stretch before it stopped: one shot,
-                # with no fade between the two.
+            if used and (low - cursor).total_seconds() <= JOIN_GAP:
+                # It goes on where the stretch before it stopped, or as near as
+                # the hub's dating says: one shot, with no fade between the two.
                 clips[-1]['fadeOut'] = 0
                 clip['fadeIn'] = 0
             clips.append(clip)

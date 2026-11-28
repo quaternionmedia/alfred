@@ -872,6 +872,33 @@ class TestRecordings:
         ]
         assert Edl(**made['edl']).clips[0].fadeIn == 1  # the renderer's own
 
+    def test_segments_the_hub_dated_an_upload_apart_are_still_one_shot(self):
+        # The hub dates each segment by its arrival less its length: the next of a
+        # camera's segments begins 50 ms after the last one ends.
+        first = recording('20:02:58')
+        second = {
+            **recording('20:03:58'),
+            'started_at': at('20:03:58').replace('+00:00', '.050000+00:00'),
+        }
+        lined = timeline(watched(), recordings_from([first, second]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        printing = [
+            c
+            for c in made['edl']['clips']
+            if c['inpoint'] >= 2.0 or c['name'] == second['path']
+        ]
+        assert [(c['name'], c.get('fadeIn'), c.get('fadeOut')) for c in printing] == [
+            (first['path'], None, 0),
+            (second['path'], 0, None),
+        ]
+        # Further apart than JOIN_GAP, they are two shots, each with the renderer's fades.
+        apart = {**second, 'started_at': at('20:04:00')}
+        lined = timeline(watched(), recordings_from([first, apart]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert all(
+            'fadeIn' not in c and 'fadeOut' not in c for c in made['edl']['clips']
+        )
+
     def test_the_cut_counts_its_clips_by_media_type(self):
         listed = RECORDINGS[:3] + [
             {**recording('20:03:30', camera='camera_2'), 'type': 'video/mp4'}

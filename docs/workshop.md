@@ -321,7 +321,9 @@ segment's end goes on in the next. The stretches go forward in the job's time
 and never back: where two cameras' segments overlap, each stretch starts where
 the one before it stopped. A stretch shorter than a tenth of a second is not
 cut (the renderer refuses a clip whose out-point is not after its in-point).
-A stretch that goes on where the one before it stopped is one shot: the two
+A stretch that goes on where the one before it stopped, or within a second of
+it (the hub dates a segment by its arrival less its length, so the next of a
+camera's segments begins an upload's time after the last ends), is one shot: the two
 have `fadeOut` and `fadeIn` 0 between them, and the renderer's own fades stay at
 the shot's ends. `camera` takes one camera's recordings alone. `stages` says how
 many seconds of each stage are shown, 0 for a stage no camera recorded, and
