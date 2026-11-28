@@ -5,15 +5,17 @@
  *
  * `/#!/workshop` lists the jobs `GET /workshop` says alfred knows, and
  * choosing one draws its timeline as a strip -- the stages along it, each
- * picture where it falls, the stretches with no picture hatched as gaps --
- * with its report beside it (docs/workshop.md).
+ * picture where it falls, the stretches with no picture hatched as gaps, each
+ * camera's recorded segments in a track of their own -- with its report beside
+ * it, first the sentence alfred said to the hub (docs/workshop.md).
  *
  * No hub runs in this stack, so the three routes the page reads are answered
  * in the browser with `workshop-answers.js`: a copy of what alfred's own
  * routes answer for the recorded job of tests/unit/workshop_world.py (a print
  * of half an hour, pictures before it, in it, after it, with no time and from
- * another site's camera). The server's side of those answers is the unit
- * tier's; this holds what the page does with them.
+ * another site's camera, two cameras' recordings of it). The server's side
+ * of those answers is the unit tier's, which also checks that the file is
+ * what the routes answer; this holds what the page does with them.
  */
 
 const { test, expect } = require('./fixtures')
@@ -98,6 +100,50 @@ test.describe('the workshop', () => {
     // Each picture, with the stage and progress it stands at.
     await expect(page.locator('#workshop-entries .workshop-entry[data-position="during"]')).toHaveCount(6)
     await expect(page.locator('#workshop-entries')).toContainText('35 %')
+  })
+
+  test("the job's recordings are drawn as recordings, and the report says itself", async ({ authedPage: page }) => {
+    await answerWorkshop(page)
+    await page.goto('/#!/workshop')
+    await expect(page.locator('#workshop-status')).toContainText('22 recorded segments listed')
+    await page.locator(`.workshop-job[data-job="${JOB}"] .workshop-open`).click()
+
+    // The sentence alfred said to the hub of the job, first in the report.
+    await expect(page.locator('#workshop-said')).toHaveText(answers.report.said)
+
+    // Each segment in the job is a bar in its camera's row, never a picture's mark.
+    const during = answers.timeline.entries.filter(e => e.kind === 'recording' && e.position === 'during')
+    const recorded = page.locator('#workshop-recorded .strip-recording')
+    await expect(recorded).toHaveCount(during.length)
+    await expect(page.locator('#workshop-recorded .strip-recording[data-camera="camera_2"]')).toHaveCount(1)
+    await expect(page.locator('#workshop-strip .strip-mark')).toHaveCount(6)
+    await expect(recorded.first()).toHaveAttribute('title', /camera_1: 1 min 00 s from \+30 s, begun in heating/)
+    // What no camera recorded is hatched, as the report lists it.
+    await expect(page.locator('#workshop-recorded .strip-unrecorded')).toHaveCount(answers.report.recordings.unrecorded.length)
+
+    // The segments have a table of their own; the pictures' table has none of them.
+    await expect(page.locator('#workshop-recordings .workshop-recording')).toHaveCount(during.length)
+    await expect(page.locator('#workshop-entries')).not.toContainText('.webm')
+
+    // How much of each stage was recorded, and of the job.
+    const heating = page.locator('#workshop-stages .workshop-stage[data-stage="heating"]')
+    await expect(heating).toContainText('2 min 30 s')
+    await expect(page.locator('#workshop-recorded-summary')).toContainText('Recorded: 20 min 00 s of 30 min 00 s, in 21 segments')
+    await expect(page.locator('#workshop-unrecorded li')).toHaveCount(1)
+    await expect(page.locator('#workshop-basis')).toContainText('21 recorded segments')
+  })
+
+  test('from a hub that keeps no recordings it says so, not that none were made', async ({ authedPage: page }) => {
+    await answerWorkshop(page, { ...answers.state, recordings_known: null })
+    await page.route(
+      url => url.pathname.endsWith('/report'),
+      route => route.fulfill({ json: { ...answers.report, recordings: null, said: 'The hub keeps no recordings; 6 pictures taken during it.' } })
+    )
+    await page.goto('/#!/workshop')
+    await expect(page.locator('#workshop-status')).toContainText('The hub keeps no recordings')
+    await page.locator(`.workshop-job[data-job="${JOB}"] .workshop-open`).click()
+    await expect(page.locator('#workshop-recorded-summary')).toContainText('what they cover is not known')
+    await expect(page.locator('#workshop-said')).toHaveText('The hub keeps no recordings; 6 pictures taken during it.')
   })
 
   test('with no hub it says why and lists nothing', async ({ authedPage: page }) => {

@@ -132,10 +132,14 @@ first and then the newest, with what was said to the hub of each. Choosing one
 draws its timeline as a strip: the stages along it, each marked as read from the
 hub's events or from alfred's reads, time nobody read hatched; a mark for each
 picture in the job, where it falls, saying the stage and progress at that moment
-when it is pointed at; and the stretches with no picture as hatched gaps. The
-pictures before the job, after it and with no time are listed beside the strip,
-not drawn in it. The report is beside the strip: each stage's time and
-pictures, the counts, what the times rest on, the gaps and the notes. The page
+when it is pointed at; the stretches with no picture as hatched gaps; and each
+camera's recorded segments in a track of their own, a row a camera, with the
+stretches no camera recorded hatched. The pictures before the job, after it and
+with no time are listed beside the strip, not drawn in it, and the segments
+have a table of their own. The report is beside the strip: first `said`, the
+sentence alfred said to the hub of the job; then each stage's time, pictures
+and recorded seconds, the counts, what the recordings cover (or that the hub
+keeps none), what the times rest on, the gaps and the notes. The page
 computes nothing the server has not: it only sizes what the routes below
 answer, and asks for nothing else of the workshop. It is not in the editor's
 Panels menu, and the editor's layout is as it was.

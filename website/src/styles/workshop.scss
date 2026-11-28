@@ -92,6 +92,33 @@
     width: 3px;
   }
 
+  // A camera's segment where it ran, a row a camera; a stretch no camera recorded is hatched.
+  .strip-recording {
+    background: var(--purp1);
+    border-right: 1px solid var(--grey1);
+    box-sizing: border-box;
+    position: absolute;
+
+    &.cam-1 {
+      background: var(--grey6);
+    }
+
+    &.cam-2 {
+      background: var(--grey5);
+    }
+
+    &.cam-3 {
+      background: var(--grey4);
+    }
+  }
+
+  .strip-unrecorded {
+    background: repeating-linear-gradient(45deg, transparent, transparent 4px, var(--grey3) 4px, var(--grey3) 8px);
+    bottom: 0;
+    position: absolute;
+    top: 0;
+  }
+
   .strip-scale {
     color: var(--grey6);
     display: flex;
@@ -105,9 +132,14 @@
     padding: 0;
   }
 
-  #workshop-entries {
+  #workshop-entries,
+  #workshop-recordings {
     font-size: 0.85em;
     margin-top: 1em;
+  }
+
+  #workshop-said {
+    font-weight: bold;
   }
 
   #workshop-report table {

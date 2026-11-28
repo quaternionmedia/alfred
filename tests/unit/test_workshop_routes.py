@@ -7,7 +7,9 @@ under `/workshop`: a route added later has to be looked at here.
 """
 
 import inspect
+import json
 import os
+from pathlib import Path
 
 import pytest
 from fastapi import params
@@ -374,3 +376,50 @@ class TestTheCut:
     def test_with_no_hub_it_is_the_same_503(self, client, monkeypatch):
         monkeypatch.setattr(config, 'WORKSHOP_URL', None)
         assert self.cut(client).json()['code'] == 'workshop_missing'
+
+
+ANSWERS = Path(__file__).parents[2] / 'website' / 'e2e' / 'workshop-answers.js'
+ANSWERS_HEAD = '''/**
+ * What alfred's own routes answer for the recorded job of
+ * tests/unit/workshop_world.py (a print of half an hour; pictures before it, in
+ * it, after it, with no time and from another site's camera; two cameras'
+ * recordings of it and one of another job), taken from `GET /workshop`,
+ * `GET /workshop/jobs/{id}/timeline` and `.../report?gap_seconds=120`.
+ * workshop.spec.js answers the page's reads with it, as no hub runs in this stack.
+ * tests/unit/test_workshop_routes.py makes it, and fails when it is not what
+ * the routes answer: ALFRED_WRITE_PAGE_ANSWERS=1 writes it again.
+ */
+module.exports = '''
+
+
+class TestThePagesAnswers:
+    """The page test's answers are a copy of the routes', not an account of
+    them: made here from the routes, and compared with the file."""
+
+    def test_the_page_test_answers_what_the_routes_answer(
+        self, client, watcher, monkeypatch
+    ):
+        monkeypatch.setattr(config, 'WORKSHOP_POLL', 10)
+        watched_job(watcher)
+        watcher.take_recordings(RECORDINGS)
+        watcher.reports[JOB_ID] = {
+            'state': 'posted',
+            'attempts': 1,
+            'at': '2026-11-16T20:30:25+00:00',
+            'segments': len(RECORDINGS) - 1,
+        }
+        made = {
+            'state': client.get('/workshop').json(),
+            'timeline': client.get(f'/workshop/jobs/{JOB_ID}/timeline').json(),
+            'report': client.get(
+                f'/workshop/jobs/{JOB_ID}/report', params={'gap_seconds': 120}
+            ).json(),
+        }
+        text = ANSWERS_HEAD + json.dumps(made, indent=2, sort_keys=True) + '\n'
+        if os.environ.get('ALFRED_WRITE_PAGE_ANSWERS'):
+            ANSWERS.write_text(text)
+        assert ANSWERS.read_text() == text, (
+            'website/e2e/workshop-answers.js is not what the routes answer: '
+            'ALFRED_WRITE_PAGE_ANSWERS=1 pytest tests/unit/test_workshop_routes.py '
+            'writes it again'
+        )
