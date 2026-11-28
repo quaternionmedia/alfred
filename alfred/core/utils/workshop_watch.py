@@ -101,6 +101,11 @@ class Watcher:
         self.missed = 0
         self.unreadable = 0
         self.stale = False
+        # Jobs, or stored records, alfred could not take: each left out, the rest
+        # taken.
+        self.not_taken = 0
+        # Cycles in a row that ended in a fault of alfred's own; 0 after one that did not.
+        self.faults = 0
 
     # -- what the hub said ----------------------------------------------------
 
@@ -171,8 +176,14 @@ class Watcher:
                 self.stale = True
 
     def _see(self, job: dict, seen_at: datetime, source: str = 'reads') -> None:
-        record = self.records.setdefault(job['id'], JobRecord(job['id']))
-        record.see(job, seen_at, source)
+        record = self.records.get(job['id']) or JobRecord(job['id'])
+        try:
+            record.see(job, seen_at, source)
+        except Exception:  # noqa: BLE001 - one job alfred cannot take, not the watching
+            log.exception('job %s could not be taken', job['id'])
+            self.not_taken += 1
+            return
+        self.records[job['id']] = record
         self.dirty.add(job['id'])
 
     def _trim(self) -> None:
@@ -369,16 +380,22 @@ class Watcher:
             with self.lock:
                 self.store_error = f'{type(exc).__name__}: could not be read'
             return
+        left = 0
         with self.lock:
             for doc in documents:
-                stored = JobRecord.from_dict(doc)
-                if stored is None:
+                try:
+                    stored = JobRecord.from_dict(doc)
+                    if stored is None:
+                        continue
+                    mine = self.records.get(stored.id)
+                    if mine is None:
+                        self.records[stored.id] = stored
+                    else:
+                        mine.merge(stored)
+                except Exception:  # noqa: BLE001 - one record, not the rest
+                    log.exception('a stored workshop record could not be read')
+                    left += 1
                     continue
-                mine = self.records.get(stored.id)
-                if mine is None:
-                    self.records[stored.id] = stored
-                else:
-                    mine.merge(stored)
                 # What another process said, or tried to, since this one last
                 # looked: taken where it is further on, so this one neither says
                 # it again nor counts its own tries from one.
@@ -386,7 +403,12 @@ class Watcher:
                 if later(said, self.reports.get(stored.id)):
                     self.reports[stored.id] = dict(said)
             self._trim()
-            self.store_error = None
+            self.not_taken += left
+            self.store_error = (
+                f"{left} stored record{'' if left == 1 else 's'} could not be read"
+                if left
+                else None
+            )
 
     # -- one turn of the loop -------------------------------------------------------
 
@@ -442,6 +464,8 @@ class Watcher:
             try:
                 self.cycle()
                 failures = 0
+                with self.lock:
+                    self.faults = 0
                 continue
             except workshop.NoWorkshop as exc:
                 self.note(exc)
@@ -465,6 +489,7 @@ class Watcher:
         with self.lock:
             self.last_error = _why("alfred's watcher failed", exc)
             self.following = False
+            self.faults += 1
 
     # -- what the routes answer ---------------------------------------------------------
 
@@ -494,6 +519,8 @@ class Watcher:
                 'poll_seconds': config.WORKSHOP_POLL,
                 'missed_events': self.missed,
                 'unreadable_events': self.unreadable,
+                'jobs_not_taken': self.not_taken,
+                'faults': self.faults,
                 'stored': self.store is not None,
                 'store_error': self.store_error,
                 'pictures_known': len(self.pictures),

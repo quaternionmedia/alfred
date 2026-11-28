@@ -74,5 +74,5 @@ it loops over.
 | `tour.spec.js` | The tour's box stands wholly inside the window. | 2 |
 | `transcript.spec.js` | Editing by text: words deleted from the Transcript panel cut the timeline. | 9 |
 | `views.spec.js` | The remaining top-level views. | 8 |
-| `workshop.spec.js` | The workshop: the jobs alfred has watched, and one job's timeline. | 8 |
+| `workshop.spec.js` | The workshop: the jobs alfred has watched, and one job's timeline. | 9 |
 | `workspace.spec.js` | The desktop workspace: the editor's panels docked with Golden Layout. | 21 |

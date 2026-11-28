@@ -12,7 +12,7 @@ import pytest
 
 from alfred import config
 from alfred.core.utils import workshop, workshop_watch
-from alfred.core.utils.workshop_record import parse_time, stages
+from alfred.core.utils.workshop_record import JobRecord, parse_time, stages
 from alfred.core.utils.workshop_watch import ATTEMPTS, GRACE_SECONDS, REVISIONS, Watcher
 from tests.unit.workshop_world import (
     ENDED_AT,
@@ -340,8 +340,10 @@ class TestTheLoop:
             "alfred's watcher failed: TypeError: unsupported format string passed "
             'to NoneType.__format__'
         )
-        # It is no word on the hub: what was last read of it stands.
+        # It is no word on the hub: what was last read of it stands, and the faults in
+        # a row are counted, so a page can say the watching has stopped.
         assert state['reachable'] is None
+        assert state['faults'] == 3
 
     def test_with_no_hub_the_loop_ends_at_once_and_says_why(self, monkeypatch):
         monkeypatch.setattr(config, 'WORKSHOP_URL', None)
@@ -759,3 +761,46 @@ class TestRecordingsThatNeverRead:
         assert again['recordings']['segments'] == len(RECORDINGS) - 1
         assert again['recordings_unread'] is None
         assert watcher.reports[JOB_ID]['revisions'] == 1
+
+
+class TestOneThingAlfredCannotTake:
+    """A job, or a stored record, that alfred cannot take is left out and counted:
+    the rest are taken, and the watching goes on."""
+
+    def test_a_job_it_cannot_take_is_left_out_and_the_rest_are_taken(self, monkeypatch):
+        other = '20261116T200000.000-dev_ttyUSB1'
+        real = JobRecord.see
+
+        def see(record, job_, *args, **kwargs):
+            if record.id == JOB_ID:
+                raise TypeError('no')
+            return real(record, job_, *args, **kwargs)
+
+        monkeypatch.setattr(JobRecord, 'see', see)
+        watcher = Watcher()
+        watcher.take_jobs([job('printing', 0.5), job('printing', 0.5, job_id=other)])
+        assert watcher.record(JOB_ID) is None and watcher.record(other) is not None
+        assert watcher.state()['jobs_not_taken'] == 1
+
+    def test_a_stored_record_it_cannot_read_is_left_out_and_the_rest_are_read(
+        self, monkeypatch
+    ):
+        store = MemoryStore()
+        first = Watcher(store=store)
+        a_job_watched_to_its_end(first)
+        first.take_jobs([job('printing', 0.5, job_id='another')])
+        first.persist()
+        real = JobRecord.from_dict
+
+        def from_dict(doc):
+            if doc.get('job_id') == JOB_ID:
+                raise ValueError('no')
+            return real(doc)
+
+        monkeypatch.setattr(JobRecord, 'from_dict', staticmethod(from_dict))
+        second = Watcher(store=store)
+        second.restore()
+        assert second.record('another') is not None and second.record(JOB_ID) is None
+        state = second.state()
+        assert state['store_error'] == '1 stored record could not be read'
+        assert state['jobs_not_taken'] == 1

@@ -164,6 +164,14 @@ test.describe('the workshop', () => {
     await expect(page.locator('#workshop-recorded-summary')).toContainText('it broke')
   })
 
+  test("a watcher that keeps failing says its watching has stopped, though the hub answers", async ({ authedPage: page }) => {
+    const why = "alfred's watcher failed: TypeError: no"
+    await answerWorkshop(page, { ...answers.state, reachable: true, faults: 3, last_error: why })
+    await page.goto('/#!/workshop')
+    await expect(page.locator('#workshop-status')).toContainText("alfred's watching has stopped: 3 cycles in a row ended in a fault")
+    await expect(page.locator('#workshop-status')).toContainText(why)
+  })
+
   test('with no hub it says why and lists nothing', async ({ authedPage: page }) => {
     await answerWorkshop(page, {
       ...answers.state,

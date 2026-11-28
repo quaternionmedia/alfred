@@ -75,6 +75,7 @@ const Status = {
         : s.reachable
         ? 'it answers. '
         : 'not read yet. ',
+      s.faults ? `alfred's watching has stopped: ${s.faults} cycle${s.faults === 1 ? '' : 's'} in a row ended in a fault (${s.last_error}). ` : '',
       s.following ? 'The stream is open. ' : '',
       `${s.pictures_known} pictures listed. `,
       s.recordings_error
@@ -83,6 +84,7 @@ const Status = {
         ? 'The hub keeps no recordings. '
         : `${s.recordings_known} recorded segments listed. `,
       s.store_error ? `Not kept: ${s.store_error}. ` : '',
+      s.jobs_not_taken ? `${s.jobs_not_taken} job${s.jobs_not_taken === 1 ? '' : 's'} could not be taken. ` : '',
     ])
   },
 }

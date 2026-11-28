@@ -157,6 +157,7 @@ module.exports = {
   },
   "state": {
     "configured": true,
+    "faults": 0,
     "following": false,
     "hub": "http://127.0.0.1:6283",
     "jobs": [
@@ -179,6 +180,7 @@ module.exports = {
         "watched": true
       }
     ],
+    "jobs_not_taken": 0,
     "last_error": null,
     "last_event_at": null,
     "last_read_at": null,

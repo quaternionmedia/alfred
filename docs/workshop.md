@@ -278,8 +278,11 @@ saw, and is not reported. A report alfred cannot make is kept as `failed` with
 why, tried at the next cycles as a request that did not arrive is, and the
 other jobs are said; a fault of alfred's own anywhere in a cycle is logged,
 named in `GET /workshop`'s `last_error` (`alfred's watcher failed: …`, the
-hub's `reachable` as last read), and waited out as the hub's failures are: the
-watching never ends but for no hub.
+hub's `reachable` as last read) with `faults`, the cycles in a row it ended,
+and waited out as the hub's failures are: the watching never ends but for no
+hub, and the page says it has stopped while `faults` is above 0. One job alfred
+cannot take, or one stored record it cannot read, is left out and counted
+(`jobs_not_taken`; a record's also in `store_error`), and the rest are taken.
 
 ## A timelapse
 
