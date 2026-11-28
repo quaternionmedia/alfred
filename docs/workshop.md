@@ -223,6 +223,15 @@ When a job it saw run has ended, alfred posts one observation to the hub: `by:
 the job's end, and the report as its body, under the hub's 16 KB. An
 observation says what the record shows, never what it means about the print.
 
+Where the hub keeps recordings, the report waits 20 seconds after the job's end
+(`GRACE_SECONDS`, by alfred's clock against the hub's end): the page keeps a
+camera's last segment at its next read of the board after the end, and sends it
+then. A segment of the job that arrives later still makes the report said
+again, as a newer observation of the job, at most twice (`REVISIONS`); the
+hub keeps both and reads them newest first. `reports` says how many segments
+the posted one counted (`segments`) and how many times it was said again
+(`revisions`). A report said before alfred started is not said again.
+
 The hub answers 401 if it wants alfred's member token and was not given one (or
 the wrong one: `ALFRED_WORKSHOP_TOKEN`), 403 if it does not list alfred as a
 member, 404 for an unknown surface and 422 for a body or frame it refuses.

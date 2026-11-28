@@ -6,13 +6,14 @@ observation said once -- refused, failed, or already said.
 """
 
 import threading
+from datetime import timedelta
 
 import pytest
 
 from alfred import config
 from alfred.core.utils import workshop, workshop_watch
 from alfred.core.utils.workshop_record import parse_time, stages
-from alfred.core.utils.workshop_watch import ATTEMPTS, Watcher
+from alfred.core.utils.workshop_watch import ATTEMPTS, GRACE_SECONDS, REVISIONS, Watcher
 from tests.unit.workshop_world import (
     ENDED_AT,
     JOB_ID,
@@ -561,3 +562,77 @@ class TestRecordings:
         said = hub.posted[0]['body']
         assert said['recordings']['segments'] == len(RECORDINGS) - 1
         assert said['recordings']['seconds'] == 1200.0
+
+    def a_clock(self, seconds_after_the_end):
+        """A clock that stands where it is set: `seconds_after_the_end` of the job."""
+        now = [parse_time(ENDED_AT)]
+
+        def set_to(seconds):
+            now[0] = parse_time(ENDED_AT) + timedelta(seconds=seconds)
+
+        set_to(seconds_after_the_end)
+        return (lambda: now[0]), set_to
+
+    def test_the_report_waits_for_the_last_segment_where_the_hub_keeps_them(self, hub):
+        clock, set_to = self.a_clock(2)
+        watcher = Watcher(clock=clock)
+        a_job_watched_to_its_end(watcher)
+        last = recording('20:29:00')  # 20:29 to the end: kept after it
+        watcher.take_recordings([r for r in RECORDINGS if r['path'] != last['path']])
+        watcher.say_finished()
+        assert hub.posted == [] and JOB_ID not in watcher.reports
+        # The page keeps its last segment at its next read of the board.
+        watcher.take_recordings(RECORDINGS)
+        set_to(GRACE_SECONDS)
+        watcher.say_finished()
+        [posted] = hub.posted
+        assert posted['body']['recordings']['segments'] == len(RECORDINGS) - 1
+        assert posted['body']['recordings']['seconds'] == 1200.0
+        assert watcher.reports[JOB_ID]['segments'] == len(RECORDINGS) - 1
+
+    def test_a_hub_that_keeps_no_recordings_is_not_waited_for(self, hub):
+        clock, _ = self.a_clock(1)
+        watcher = Watcher(clock=clock)
+        a_job_watched_to_its_end(watcher)
+        watcher.say_finished()
+        [posted] = hub.posted
+        assert posted['body']['recordings']['segments'] == 0
+        assert 'segments' not in watcher.reports[JOB_ID]
+
+    def test_segments_kept_after_the_report_say_it_again_a_few_times_at_most(self, hub):
+        clock, _ = self.a_clock(GRACE_SECONDS)
+        watcher = Watcher(clock=clock)
+        a_job_watched_to_its_end(watcher)
+        watcher.take_recordings(RECORDINGS[:3])
+        watcher.say_finished()
+        watcher.say_finished()  # nothing new: nothing said
+        assert len(hub.posted) == 1
+        late = [recording(f'20:{m:02d}:00', camera='camera_3') for m in range(20, 30)]
+        for one in late:
+            watcher.take_recordings(watcher.recordings + [one])
+            watcher.say_finished()
+        # Each newer observation of the job counts what it now has, and it is
+        # said again REVISIONS times, however many arrive.
+        assert len(hub.posted) == 1 + REVISIONS
+        assert [p['body']['recordings']['segments'] for p in hub.posted] == [3, 4, 5]
+        assert {p['key'] for p in hub.posted} == {JOB_ID}
+        said = watcher.reports[JOB_ID]
+        assert (said['state'], said['segments'], said['revisions']) == (
+            'posted',
+            5,
+            REVISIONS,
+        )
+        # Another job's segment is no reason to say this one again.
+        watcher.take_recordings(watcher.recordings + [RECORDINGS[-1]])
+        assert watcher.finished() == []
+
+    def test_what_alfred_said_before_a_restart_is_not_said_again_for_segments(
+        self, hub
+    ):
+        hub.observed = [{'key': JOB_ID, 'by': 'alfred', 'surface': 'jobs'}]
+        watcher = Watcher()
+        watcher.learn_what_was_said()
+        a_job_watched_to_its_end(watcher)
+        watcher.take_recordings(RECORDINGS)
+        watcher.say_finished()
+        assert hub.posted == []

@@ -37,16 +37,21 @@ def merged(
 ) -> Dict[str, Any]:
     """The document to write: `record` with every read the stored one holds,
     and what was said of the job, a stored `posted` kept over anything else
-    (it is said once, whichever process said it)."""
+    (it is said once, whichever process said it) but a `posted` said again
+    more times than it (`revisions`)."""
     mine = JobRecord.from_dict(record.to_dict())
     theirs = JobRecord.from_dict(stored) if stored else None
     if theirs is not None:
         mine.merge(theirs)
     doc = mine.to_dict()
     old = (stored or {}).get('said')
-    doc['said'] = (
-        old if isinstance(old, dict) and old.get('state') == 'posted' else said
+    kept = isinstance(old, dict) and old.get('state') == 'posted'
+    newer = (
+        isinstance(said, dict)
+        and said.get('state') == 'posted'
+        and said.get('revisions', 0) > (old or {}).get('revisions', 0)
     )
+    doc['said'] = old if kept and not newer else said
     doc['updated_at'] = now or datetime.now(timezone.utc)
     return doc
 

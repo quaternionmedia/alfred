@@ -22,6 +22,7 @@ the one observation, sent with the member token, is answered 201 and is on `GET
 
 import base64
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -33,7 +34,7 @@ import httpx
 import pytest
 
 from alfred import config
-from alfred.core.utils import workshop
+from alfred.core.utils import workshop, workshop_watch
 from alfred.core.utils.workshop_record import timeline
 from alfred.core.utils.workshop_watch import Watcher
 from tests.conftest import apothecary_python
@@ -147,6 +148,8 @@ class Recording(workshop.HttpTransport):
 @pytest.fixture
 def watching(hub, monkeypatch):
     Recording.seen = []
+    # The wait for a job's last segment, short enough for a trial.
+    monkeypatch.setattr(workshop_watch, 'GRACE_SECONDS', 5)
     monkeypatch.setattr(config, 'WORKSHOP_URL', hub['base'])
     monkeypatch.setattr(config, 'WORKSHOP_POLL', 1)
     monkeypatch.setattr(config, 'WORKSHOP_TOKEN', TOKEN)
@@ -184,6 +187,16 @@ def keep_a_recording(base, camera, job_id, seconds):
     )
     assert res.status_code == 201, res.text
     return res.json()
+
+
+def job_ended(base, job_id, within=90.0):
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        got = httpx.get(f'{base}/jobs/{job_id}', timeout=10)
+        if got.status_code == 200 and got.json()['outcome'] != 'running':
+            return got.json()
+        time.sleep(0.25)
+    pytest.fail(f'job {job_id} still running after {within:.0f} s')
 
 
 def start_a_print(base):
@@ -224,7 +237,10 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
         keep_a_picture(base, 'during-one')
         time.sleep(4)
         keep_a_picture(base, 'during-two')
-        # What the camera recorded of the last five seconds, as the page posts it.
+        # The page keeps a camera's last segment at its next read of the board,
+        # after the job ended: what it recorded of the last five seconds. The
+        # report waits for it.
+        assert job_ended(base, job_id)['outcome'] == 'done'
         segment = keep_a_recording(base, camera, job_id, 5)
         for _ in range(60):
             if watcher.reports.get(job_id, {}).get('state') in (
@@ -280,7 +296,11 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert observation['body']['pictures']['during'] >= 2
     assert observation['body']['recordings']['segments'] == 1
     assert 0 < observation['body']['recordings']['seconds'] <= 5.0
-    assert observation['body']['said'].endswith('taken during it.')
+    assert re.fullmatch(
+        rf'{camera} recorded [45] s of its \d+ s in 1 segment; \d+ pictures? taken '
+        'during it.',
+        observation['body']['said'],
+    ), observation['body']['said']
     assert observation['recorded_at']
 
     asked = set(Recording.seen)

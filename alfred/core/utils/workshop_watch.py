@@ -17,11 +17,12 @@ growing pause and noted in the state, not raised.
 It reads and it reports. It asks the hub for nothing but surfaces and posts
 nothing but an observation per finished job (`workshop.allowed`).
 
-An observation is said once. One the hub refuses -- 403, 404 or 422 -- is not
-said again, and the state says why; one that fails to arrive is tried a few
-times (`ATTEMPTS`) and then given up on, and the state says so. What alfred
-already said to the hub, which it answers, is read when the loop starts, so a
-restart does not say a job's report twice.
+An observation is said once, but for segments of the job that arrive after
+it (`REVISIONS`). One the hub refuses -- 403, 404 or 422 -- is not said again,
+and the state says why; one that fails to arrive is tried a few times
+(`ATTEMPTS`) and then given up on, and the state says so. What alfred already
+said to the hub, which it answers, is read when the loop starts, so a restart
+does not say a job's report twice.
 """
 
 import logging
@@ -55,6 +56,15 @@ JOBS_MOST = 200
 
 # The longest the loop waits before asking a hub that is not answering again.
 PAUSE_MOST = 120
+
+# How long after a job ends its report waits, in seconds, where the hub keeps
+# recordings: the page keeps a camera's last segment at its next read of the board
+# after the end, and sends it then.
+GRACE_SECONDS = 20
+
+# Times a report is said again after it was posted, when segments of its job
+# arrive later still: each a newer observation of the job, read newest first.
+REVISIONS = 2
 
 
 def now() -> datetime:
@@ -178,27 +188,68 @@ class Watcher:
 
     def finished(self) -> List[JobRecord]:
         """The jobs alfred saw run, and that have ended, with nothing said of
-        them yet or an attempt to be made again. A job first met already ended
-        has no stages to report and is left alone."""
+        them yet, an attempt to be made again, or segments of theirs kept since
+        their report was posted (`REVISIONS` times at most). Where the hub keeps
+        recordings, a job's first report waits `GRACE_SECONDS` after its end, by
+        alfred's clock against the hub's end, for the segment the page keeps last.
+        A job first met already ended has no stages to report and is left
+        alone."""
+        now = self.clock()
         with self.lock:
-            return [
-                r
-                for r in self.records.values()
-                if not r.running
-                and any(
-                    s.stage not in ('done', 'cancelled', 'failed') for s in r.samples
-                )
-                and self.reports.get(r.id, {}).get('state') in (None, 'failed')
-            ]
+            due = []
+            for record in self.records.values():
+                if record.running or not any(
+                    s.stage not in ('done', 'cancelled', 'failed')
+                    for s in record.samples
+                ):
+                    continue
+                said = self.reports.get(record.id, {})
+                if said.get('state') in (None, 'failed'):
+                    if not self._waiting(record, now):
+                        due.append(record)
+                elif self._recorded_since(record, said):
+                    due.append(record)
+            return due
+
+    def _waiting(self, record: JobRecord, now: datetime) -> bool:
+        return (
+            self.recordings is not None
+            and record.finished_at is not None
+            and (now - record.finished_at).total_seconds() < GRACE_SECONDS
+        )
+
+    def _segments_of(self, job_id: str) -> Optional[int]:
+        """How many segments of `job_id` the hub lists, or None from a hub that
+        keeps none."""
+        if self.recordings is None:
+            return None
+        return sum(1 for r in self.recordings if r.get('job') == job_id)
+
+    def _recorded_since(self, record: JobRecord, said: Dict[str, Any]) -> bool:
+        """Whether segments of the job arrived after its report was posted, and
+        it may be said again."""
+        now = self._segments_of(record.id)
+        return (
+            said.get('state') == 'posted'
+            and isinstance(said.get('segments'), int)
+            and said.get('revisions', 0) < REVISIONS
+            and now is not None
+            and now > said['segments']
+        )
 
     def say_finished(self) -> None:
         """Say what the record of each finished job shows: one observation
-        each, kept by the hub or refused with its reason."""
+        each, kept by the hub or refused with its reason, and a newer one of the
+        same job when segments of it arrived after the first was posted."""
         for record in self.finished():
-            tried = self.reports.get(record.id, {}).get('attempts', 0) + 1
+            prior = self.reports.get(record.id, {})
+            again = prior.get('state') == 'posted'
+            tried = 1 if again else prior.get('attempts', 0) + 1
+            revisions = prior.get('revisions', 0) + (1 if again else 0)
             try:
                 with self.lock:
                     body = fit(report(record, self.things()), workshop.BODY_MOST)
+                    segments = self._segments_of(record.id)
                     when = (
                         record.finished_at.isoformat() if record.finished_at else None
                     )
@@ -211,6 +262,8 @@ class Watcher:
                         'why': _why("alfred could not make the job's report", exc),
                     },
                     tried,
+                    prior.get('segments'),
+                    revisions,
                 )
                 continue
             try:
@@ -228,15 +281,33 @@ class Watcher:
                 outcome = {'state': 'refused', 'status': None, 'why': str(exc)}
             else:
                 outcome = {'state': 'posted'}
-            self._said(record.id, outcome, tried)
+            posted = outcome['state'] == 'posted'
+            self._said(
+                record.id,
+                outcome,
+                tried,
+                segments if posted else prior.get('segments'),
+                revisions,
+            )
 
-    def _said(self, job_id: str, outcome: Dict[str, Any], tried: int) -> None:
+    def _said(
+        self,
+        job_id: str,
+        outcome: Dict[str, Any],
+        tried: int,
+        segments: Optional[int] = None,
+        revisions: int = 0,
+    ) -> None:
+        """Keep what was said of a job: the outcome, the attempts, when; the
+        segments of it the posted report counted, where the hub keeps any; and
+        how many times it was said again."""
         with self.lock:
-            self.reports[job_id] = {
-                **outcome,
-                'attempts': tried,
-                'at': self.clock().isoformat(),
-            }
+            said = {**outcome, 'attempts': tried, 'at': self.clock().isoformat()}
+            if segments is not None:
+                said['segments'] = segments
+            if revisions:
+                said['revisions'] = revisions
+            self.reports[job_id] = said
             self.dirty.add(job_id)
 
     def learn_what_was_said(self) -> None:
