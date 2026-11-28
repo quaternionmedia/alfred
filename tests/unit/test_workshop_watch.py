@@ -299,6 +299,36 @@ class TestTheLoop:
             state['reachable'] is False and 'connection refused' in state['last_error']
         )
 
+    def test_a_fault_of_alfred_s_own_is_noted_and_the_watching_goes_on(
+        self, hub, monkeypatch
+    ):
+        class Stop:
+            def __init__(self):
+                self.waits = []
+
+            def is_set(self):
+                return len(self.waits) >= 3
+
+            def wait(self, seconds):
+                self.waits.append(seconds)
+
+        def broken():
+            raise TypeError('unsupported format string passed to NoneType.__format__')
+
+        monkeypatch.setattr(config, 'WORKSHOP_POLL', 2)
+        stop, watcher = Stop(), Watcher()
+        monkeypatch.setattr(watcher, 'cycle', broken)
+        watcher.run(stop)
+        # It is waited out as a hub's failure is, and never ends the loop.
+        assert stop.waits == [4, 8, 16]
+        state = watcher.state()
+        assert state['last_error'] == (
+            "alfred's watcher failed: TypeError: unsupported format string passed "
+            'to NoneType.__format__'
+        )
+        # It is no word on the hub: what was last read of it stands.
+        assert state['reachable'] is None
+
     def test_with_no_hub_the_loop_ends_at_once_and_says_why(self, monkeypatch):
         monkeypatch.setattr(config, 'WORKSHOP_URL', None)
         watcher = Watcher()
@@ -450,6 +480,46 @@ class TestRecordings:
             kept['path'],
             RECORDINGS[1]['path'],
         ]
+
+    def test_a_segment_with_no_length_is_said_and_the_loop_goes_on(self, hub):
+        hub.jobs, hub.pictures = [job('printing', 0.5)], PICTURES
+        hub.recordings = [recording('20:05:00', seconds=0.0)]
+        watcher = Watcher()
+        watcher.cycle()  # the stream says the job ended
+        said = hub.posted[0]['body']['said']
+        assert said == (
+            'camera_1 kept 1 segment of it, which cannot be measured against the '
+            'job; 6 pictures taken during it.'
+        )
+        assert watcher.reports[JOB_ID]['state'] == 'posted'
+
+    def test_a_report_that_cannot_be_made_is_kept_failed_and_the_rest_are_said(
+        self, hub, monkeypatch
+    ):
+        other = '20261116T200000.000-dev_ttyUSB1'
+        watcher = Watcher()
+        a_job_watched_to_its_end(watcher)
+        watcher.take_jobs([job('printing', 0.5, job_id=other)], parse_time(at('20:01')))
+        watcher.take_jobs(
+            [job('done', 1.0, 'done', ENDED_AT, job_id=other)], parse_time(ENDED_AT)
+        )
+        made = workshop_watch.report
+
+        def report(record, things, *args, **kwargs):
+            if record.id == JOB_ID:
+                raise TypeError('no')
+            return made(record, things, *args, **kwargs)
+
+        monkeypatch.setattr(workshop_watch, 'report', report)
+        for _ in range(ATTEMPTS):
+            watcher.say_finished()
+        assert [p['key'] for p in hub.posted] == [other]
+        assert watcher.reports[JOB_ID] == {
+            'state': 'gave_up',
+            'why': "alfred could not make the job's report: TypeError: no",
+            'attempts': ATTEMPTS,
+            'at': watcher.reports[JOB_ID]['at'],
+        }
 
     def test_the_report_said_to_the_hub_carries_what_was_recorded(self, hub):
         watcher = Watcher()

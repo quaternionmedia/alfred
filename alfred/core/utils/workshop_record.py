@@ -654,11 +654,19 @@ def _said(record: JobRecord, counts: Dict[str, int], covered: Dict[str, Any]) ->
     seen = f"{pictures} picture{'' if pictures == 1 else 's'} taken during it"
     if not covered['segments']:
         return f'No camera recorded the job; {seen}.'
-    cameras = ', '.join(sorted(covered['cameras']))
+    cameras = ', '.join(sorted(covered['cameras'])) or 'A camera'
+    segments = f"{covered['segments']} segment{'' if covered['segments'] == 1 else 's'}"
+    if covered['job_seconds'] is None:
+        # Kept, but with no start or no length the hub gave, or a job with no
+        # start: nothing to measure against it.
+        which = 'which cannot' if covered['segments'] == 1 else 'none of which can'
+        return f'{cameras} kept {segments} of it, {which} be measured against the job; {seen}.'
+    unmeasured = (
+        f" ({covered['unmeasured']} with no length)" if covered['unmeasured'] else ''
+    )
     return (
         f"{cameras} recorded {covered['seconds']:.0f} s of its "
-        f"{covered['job_seconds']:.0f} s in {covered['segments']} "
-        f"segment{'' if covered['segments'] == 1 else 's'}; {seen}."
+        f"{covered['job_seconds']:.0f} s in {segments}{unmeasured}; {seen}."
     )
 
 
@@ -696,13 +704,18 @@ def _recorded(
     """What the recordings during the job cover: how many segments, how many
     seconds of the job by any camera and by each, the seconds of each stage
     (`_stages`, in the stages' order), and the stretches over `limit` seconds
-    no camera recorded. A running job's end is its latest segment's."""
+    no camera recorded. A running job's end is its latest segment's.
+    `unmeasured` counts the segments kept with no start or no length, which
+    cover nothing: `segments` counts them all."""
     segments = _segments(recorded)
     out: Dict[str, Any] = {
         'segments': len(recorded),
+        'unmeasured': len(recorded) - len(segments),
         'seconds': 0.0,
         'job_seconds': None,
-        'cameras': {},
+        'cameras': {
+            ((e['camera'] or {}).get('name') or 'unnamed'): 0.0 for e in recorded
+        },
         'unrecorded': [],
         'unrecorded_total': 0,
         '_stages': [0.0 for _ in spans],

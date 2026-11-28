@@ -718,3 +718,23 @@ class TestRecordings:
             'No camera recorded the job; 6 pictures taken during it.'
         )
         assert report(unwatched(), [])['said'].startswith('alfred was not reading')
+
+    def test_a_segment_with_no_length_is_counted_and_said_without_a_measure(self):
+        # The hub keeps a segment's seconds to the millisecond: 0.0004 is 0.0.
+        short = recording('20:05:00', seconds=0.0)
+        made = report(watched(), recordings_from([short]))
+        assert {k: made['recordings'][k] for k in ('segments', 'unmeasured')} == {
+            'segments': 1,
+            'unmeasured': 1,
+        }
+        assert made['recordings']['job_seconds'] is None
+        assert made['recordings']['cameras'] == {'camera_1': 0.0}
+        assert made['said'] == (
+            'camera_1 kept 1 segment of it, which cannot be measured against the '
+            'job; 0 pictures taken during it.'
+        )
+        among = report(watched(), recordings_from(RECORDINGS + [short]))
+        assert among['said'] == (
+            'camera_1, camera_2 recorded 1200 s of its 1800 s in 22 segments '
+            '(1 with no length); 0 pictures taken during it.'
+        )

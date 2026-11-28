@@ -24,6 +24,7 @@ already said to the hub, which it answers, is read when the loop starts, so a
 restart does not say a job's report twice.
 """
 
+import logging
 import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
@@ -41,6 +42,11 @@ from .workshop_record import (
 )
 from .workshop_store import RecordStore
 
+log = logging.getLogger(__name__)
+
+# The longest line a fault is said in, in the state.
+WHY_MOST = 300
+
 # Times an observation that did not arrive is tried before it is given up on.
 ATTEMPTS = 3
 
@@ -53,6 +59,12 @@ PAUSE_MOST = 120
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _why(what: str, exc: Exception) -> str:
+    """`what`, and the exception's kind and first line, in one line."""
+    first = str(exc).splitlines()[0] if str(exc) else ''
+    return f'{what}: {type(exc).__name__}{": " + first if first else ""}'[:WHY_MOST]
 
 
 class Watcher:
@@ -181,10 +193,24 @@ class Watcher:
         """Say what the record of each finished job shows: one observation
         each, kept by the hub or refused with its reason."""
         for record in self.finished():
-            with self.lock:
-                body = fit(report(record, self.things()), workshop.BODY_MOST)
-                when = record.finished_at.isoformat() if record.finished_at else None
             tried = self.reports.get(record.id, {}).get('attempts', 0) + 1
+            try:
+                with self.lock:
+                    body = fit(report(record, self.things()), workshop.BODY_MOST)
+                    when = (
+                        record.finished_at.isoformat() if record.finished_at else None
+                    )
+            except Exception as exc:  # noqa: BLE001 - one job's report, not the loop
+                log.exception('the report of job %s could not be made', record.id)
+                self._said(
+                    record.id,
+                    {
+                        'state': 'failed' if tried < ATTEMPTS else 'gave_up',
+                        'why': _why("alfred could not make the job's report", exc),
+                    },
+                    tried,
+                )
+                continue
             try:
                 workshop.observe(at=when, key=record.id, body=body)
             except workshop.WorkshopRefused as exc:
@@ -200,13 +226,16 @@ class Watcher:
                 outcome = {'state': 'refused', 'status': None, 'why': str(exc)}
             else:
                 outcome = {'state': 'posted'}
-            with self.lock:
-                self.reports[record.id] = {
-                    **outcome,
-                    'attempts': tried,
-                    'at': self.clock().isoformat(),
-                }
-                self.dirty.add(record.id)
+            self._said(record.id, outcome, tried)
+
+    def _said(self, job_id: str, outcome: Dict[str, Any], tried: int) -> None:
+        with self.lock:
+            self.reports[job_id] = {
+                **outcome,
+                'attempts': tried,
+                'at': self.clock().isoformat(),
+            }
+            self.dirty.add(job_id)
 
     def learn_what_was_said(self) -> None:
         """What alfred already said to the hub is not said again."""
@@ -310,26 +339,42 @@ class Watcher:
         self.persist()
 
     def run(self, stop: threading.Event) -> None:
+        """Cycle until `stop`. A hub that fails is noted and waited for; so is a
+        fault of alfred's own, which the state names as one, so the watching
+        never ends but for `stop` or no hub."""
         failures = 0
         try:
             self.learn_what_was_said()
         except workshop.WorkshopError as exc:
             self.note(exc)
+        except Exception as exc:  # noqa: BLE001
+            self.broke(exc)
         while not stop.is_set():
             try:
                 self.cycle()
                 failures = 0
+                continue
             except workshop.NoWorkshop as exc:
                 self.note(exc)
                 return
             except workshop.WorkshopError as exc:
                 self.note(exc)
-                failures += 1
-                stop.wait(min(PAUSE_MOST, config.WORKSHOP_POLL * 2**failures))
+            except Exception as exc:  # noqa: BLE001 - see broke()
+                self.broke(exc)
+            failures += 1
+            stop.wait(min(PAUSE_MOST, config.WORKSHOP_POLL * 2**failures))
 
     def note(self, exc: Exception) -> None:
         with self.lock:
             self.reachable, self.last_error = False, str(exc)
+            self.following = False
+
+    def broke(self, exc: Exception) -> None:
+        """A fault of alfred's own, not the hub's: logged whole, named in the
+        state's `last_error`, and the hub's `reachable` left as last read."""
+        log.exception('the workshop watcher failed')
+        with self.lock:
+            self.last_error = _why("alfred's watcher failed", exc)
             self.following = False
 
     # -- what the routes answer ---------------------------------------------------------

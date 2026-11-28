@@ -185,7 +185,10 @@ the job's start or end. Each stage also says its `recorded_seconds`, and
 `recordings` says what the recordings cover: how many `segments`, the
 `seconds` of the job any camera recorded against its `job_seconds`, the seconds
 by each of the `cameras`, and the `unrecorded` stretches longer than
-`gap_seconds`, each `{from, until, seconds}`. A running job's end is its latest
+`gap_seconds`, each `{from, until, seconds}`. A segment the hub keeps with no
+start or no length (it keeps seconds to the millisecond, so a segment stopped
+as it began has none) is counted in `segments` and in `unmeasured`, and covers
+nothing; with no segment to measure, `job_seconds` is null and `said` says so. A running job's end is its latest
 segment's. The pictures' counts and gaps leave the recordings out. `said` is the
 report in one sentence (which cameras recorded how much of the job, and how many
 pictures were taken during it), for a page that lists what the family's members
@@ -224,7 +227,12 @@ alfred does not say it again;
 reason. A request that did not arrive is tried three times. What alfred said
 earlier is read from the hub when the watcher starts, so a restart does not say
 a job's report twice. A job alfred first met already ended has no stages it
-saw, and is not reported.
+saw, and is not reported. A report alfred cannot make is kept as `failed` with
+why, tried at the next cycles as a request that did not arrive is, and the
+other jobs are said; a fault of alfred's own anywhere in a cycle is logged,
+named in `GET /workshop`'s `last_error` (`alfred's watcher failed: …`, the
+hub's `reachable` as last read), and waited out as the hub's failures are: the
+watching never ends but for no hub.
 
 ## A timelapse
 
