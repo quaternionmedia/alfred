@@ -64,8 +64,10 @@ and is skipped, saying so, where it does not.
 
 The hub's `jobs` surface says that a job began and that it ended, with their
 times and how it ended. Between the two it says only where the job stands when
-someone reads it: its `detail.stage` (`starting`, `heating`, `printing`,
-`paused`, `finishing`) and its `progress`, 0 to 1. So alfred reads the jobs
+someone reads it: its `detail.stage`, the hub's own word (a print says
+`starting`, `printing`, `paused`, `finishing` and `cancelling`; a levelling job
+`heating` and `soaking`), and its `progress`, 0 to 1. alfred takes whatever word
+the hub says and makes no list of its own. So alfred reads the jobs
 every `ALFRED_WORKSHOP_POLL` seconds while it watches, and a *stage* is what
 those reads showed: it runs from the first read that showed it to the first read
 that showed another.
