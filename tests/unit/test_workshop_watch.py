@@ -608,7 +608,11 @@ class TestRecordings:
         a_job_watched_to_its_end(watcher)
         watcher.say_finished()
         [posted] = hub.posted
-        assert posted['body']['recordings']['segments'] == 0
+        # What its recordings cover is not known, which is not nothing.
+        assert posted['body']['recordings'] is None
+        assert posted['body']['said'] == (
+            'The hub keeps no recordings; 6 pictures taken during it.'
+        )
         assert 'segments' not in watcher.reports[JOB_ID]
 
     def test_segments_kept_after_the_report_say_it_again_a_few_times_at_most(self, hub):

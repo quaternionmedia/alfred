@@ -210,6 +210,18 @@ class TestTheReport:
         assert [g['seconds'] for g in body['gaps']] == [420.0, 510.0]
         assert body['gaps_total'] == 2
 
+    def test_from_a_hub_that_keeps_no_recordings_they_are_not_known(
+        self, client, watcher
+    ):
+        watched_job(watcher)
+        body = client.get(f'/workshop/jobs/{JOB_ID}/report').json()
+        assert body['recordings'] is None
+        assert body['said'].startswith('The hub keeps no recordings; ')
+        watcher.take_recordings([])
+        body = client.get(f'/workshop/jobs/{JOB_ID}/report').json()
+        assert body['recordings']['segments'] == 0
+        assert body['said'].startswith('No camera recorded the job; ')
+
     def test_a_gap_of_nothing_or_less_is_refused_by_the_framework(
         self, client, watcher
     ):

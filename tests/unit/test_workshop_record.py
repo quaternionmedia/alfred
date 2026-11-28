@@ -893,7 +893,63 @@ class TestRecordings:
         assert report(watched(), pictures_from(PICTURES))['said'] == (
             'No camera recorded the job; 6 pictures taken during it.'
         )
-        assert report(unwatched(), [])['said'].startswith('alfred was not reading')
+        assert report(unwatched(), [])['said'] == (
+            'alfred did not read this job while it ran, so its stages are not '
+            'known; no camera recorded the job; 0 pictures taken during it.'
+        )
+
+    def test_a_job_alfred_did_not_read_still_says_what_was_recorded_of_it(self):
+        made = report(unwatched(), recordings_from(RECORDINGS))
+        assert made['said'] == (
+            'alfred did not read this job while it ran, so its stages are not '
+            'known; camera_1, camera_2 recorded 1200 s of its 1800 s in 21 '
+            'segments; 0 pictures taken during it.'
+        )
+        assert made['recordings']['seconds'] == 1200.0
+
+    def test_a_hub_that_keeps_no_recordings_is_not_said_to_have_none(self):
+        made = report(watched(), pictures_from(PICTURES), recordings=False)
+        assert made['recordings'] is None
+        assert {s['recorded_seconds'] for s in made['stages']} == {None}
+        assert made['said'] == (
+            'The hub keeps no recordings; 6 pictures taken during it.'
+        )
+        # Its pictures, gaps and notes are as they were.
+        kept = report(watched(), pictures_from(PICTURES))
+        for key in ('pictures', 'gaps', 'notes', 'time_basis'):
+            assert made[key] == kept[key]
+
+    def test_a_running_job_is_measured_to_its_last_read_not_its_last_segment(self):
+        record = JobRecord(JOB_ID)
+        for clock, stage, progress in SAMPLES:
+            record.see(job(stage, progress), parse_time(at(clock)))
+        # camera_1 stopped at 20:10:30; the job was read running at 20:29.
+        early = [recording(f'20:{m:02d}:30') for m in range(10)]
+        made = report(record, recordings_from(early))
+        assert made['recordings']['job_seconds'] == 1740.0
+        assert made['recordings']['unrecorded'] == [
+            {'from': at('20:10:30'), 'until': at('20:29:00'), 'seconds': 1110.0}
+        ]
+        assert made['said'] == (
+            'camera_1 recorded 600 s of its 1740 s so far in 10 segments; '
+            '0 pictures taken during it.'
+        )
+
+    def test_the_notes_are_the_pictures_as_the_counts_are(self):
+        nowhere = {**recording('20:05:00'), 'started_at': None}
+        alone = report(watched(), pictures_from(PICTURES))
+        both = report(
+            watched(),
+            pictures_from(PICTURES) + recordings_from(RECORDINGS + [nowhere]),
+        )
+        assert both['notes'] == alone['notes'] and both['pictures'] == alone['pictures']
+        # The recordings are counted under their own basis alone, and the others
+        # add up to the pictures in the job.
+        basis = both['time_basis']
+        assert basis['recorded'] == len(RECORDINGS) - 1
+        assert basis['captured'] + basis['filed'] + basis['file_modified'] == (
+            both['pictures']['during']
+        )
 
     def test_a_segment_with_no_length_is_counted_and_said_without_a_measure(self):
         # The hub keeps a segment's seconds to the millisecond: 0.0004 is 0.0.

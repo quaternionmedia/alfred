@@ -203,11 +203,18 @@ by each of the `cameras`, and the `unrecorded` stretches longer than
 `gap_seconds`, each `{from, until, seconds}`. A segment the hub keeps with no
 start or no length (it keeps seconds to the millisecond, so a segment stopped
 as it began has none) is counted in `segments` and in `unmeasured`, and covers
-nothing; with no segment to measure, `job_seconds` is null and `said` says so. A running job's end is its latest
-segment's. The pictures' counts and gaps leave the recordings out. `said` is the
-report in one sentence (which cameras recorded how much of the job, and how many
-pictures were taken during it), for a page that lists what the family's members
-said of a job. `stages` is cut at 200 and `gaps` at 50, with
+nothing; with no segment to measure, `job_seconds` is null and `said` says so.
+Until a job ends, its end is the latest of its last read and its latest
+segment's end, so a camera that stopped early leaves the rest unrecorded. From
+a hub that keeps no recordings, `recordings` is null and each stage's
+`recorded_seconds` too: not known, which is not none. The pictures' counts,
+gaps and notes leave the recordings out; `time_basis` counts them under
+`recorded` alone, so its other kinds add up to the pictures in the job. `said`
+is the report in one sentence: that its stages are not known, where alfred did
+not read the job as it ran and the hub listed none; which cameras recorded how
+much of the job, that none did, or that the hub keeps no recordings; and how
+many pictures were taken during it. It is for a page that lists what the
+family's members said of a job. `stages` is cut at 200 and `gaps` at 50, with
 `stages_total` and `gaps_total` saying how many there were.
 
 ## What is kept

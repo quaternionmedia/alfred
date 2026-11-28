@@ -674,12 +674,17 @@ def _notes(
 
 
 def report(
-    record: JobRecord, things: Iterable[Shown], gap_seconds: float = GAP_SECONDS
+    record: JobRecord,
+    things: Iterable[Shown],
+    gap_seconds: float = GAP_SECONDS,
+    recordings: bool = True,
 ) -> Dict[str, Any]:
     """The job's report: its stages with their durations, the pictures at
     each and how much of each was recorded; the counts of pictures; the
     stretches of the job nobody took a picture of; and what the recordings
-    cover."""
+    cover. `recordings` is False for a hub that keeps none: what they cover is
+    then not known (null), not nothing. The counts, the gaps and the notes are
+    the pictures'; `time_basis` counts the recordings under `recorded` alone."""
     lined = timeline(record, things)
     stills = [e for e in lined['entries'] if e['kind'] != 'recording']
     during = [e for e in stills if e['position'] == 'during']
@@ -692,8 +697,12 @@ def report(
     for entry in during:
         if entry['stage_index'] is not None:
             per_stage[entry['stage_index']]['pictures'] += 1
-    covered = _recorded(record, recorded, lined['stages'], gap_seconds)
-    for span, seconds in zip(per_stage, covered.pop('_stages'), strict=True):
+    if recordings:
+        covered = _recorded(record, recorded, lined['stages'], gap_seconds)
+        by_stage = covered.pop('_stages')
+    else:
+        covered, by_stage = None, [None for _ in per_stage]
+    for span, seconds in zip(per_stage, by_stage, strict=True):
         span['recorded_seconds'] = seconds
     gaps = _gaps(record, during, gap_seconds)
     counts = {
@@ -701,6 +710,7 @@ def report(
         for position in ('before', 'during', 'after', 'unknown')
     }
     counts['excluded_other_site'] = lined['counts']['excluded_other_site']
+    notes = _notes(record, counts, time_basis(during))
     return {
         'format': REPORT_FORMAT,
         'job': lined['job'],
@@ -712,36 +722,54 @@ def report(
         'gap_seconds': gap_seconds,
         'gaps': gaps[:GAPS_MOST],
         'gaps_total': len(gaps),
-        'notes': lined['notes'],
+        'notes': notes,
         'said': _said(record, counts, covered),
     }
 
 
-def _said(record: JobRecord, counts: Dict[str, int], covered: Dict[str, Any]) -> str:
+def _said(
+    record: JobRecord, counts: Dict[str, int], covered: Optional[Dict[str, Any]]
+) -> str:
     """The report in one sentence, for a reader of the hub's page: what was seen
     of the job, by what. It says nothing about how the job went."""
-    if not record.watched:
-        return (
-            'alfred was not reading this job while it ran, so it has no stages of it.'
-        )
     pictures = counts['during']
-    seen = f"{pictures} picture{'' if pictures == 1 else 's'} taken during it"
-    if not covered['segments']:
-        return f'No camera recorded the job; {seen}.'
-    cameras = ', '.join(sorted(covered['cameras'])) or 'A camera'
-    segments = f"{covered['segments']} segment{'' if covered['segments'] == 1 else 's'}"
-    if covered['job_seconds'] is None:
-        # Kept, but with no start or no length the hub gave, or a job with no
-        # start: nothing to measure against it.
-        which = 'which cannot' if covered['segments'] == 1 else 'none of which can'
-        return f'{cameras} kept {segments} of it, {which} be measured against the job; {seen}.'
-    unmeasured = (
-        f" ({covered['unmeasured']} with no length)" if covered['unmeasured'] else ''
-    )
-    return (
-        f"{cameras} recorded {covered['seconds']:.0f} s of its "
-        f"{covered['job_seconds']:.0f} s in {segments}{unmeasured}; {seen}."
-    )
+    clauses = []
+    if not record.stages_known:
+        clauses.append(
+            'alfred did not read this job while it ran, so its stages are not known'
+        )
+    if covered is None:
+        clauses.append('the hub keeps no recordings')
+    elif not covered['segments']:
+        clauses.append('no camera recorded the job')
+    else:
+        cameras = ', '.join(sorted(covered['cameras'])) or 'a camera'
+        n = covered['segments']
+        segments = f"{n} segment{'' if n == 1 else 's'}"
+        if covered['job_seconds'] is None:
+            # Kept, but with no start or no length the hub gave, or a job with
+            # no start: nothing to measure against it.
+            which = 'which cannot' if n == 1 else 'none of which can'
+            clauses.append(
+                f'{cameras} kept {segments} of it, {which} be measured against the job'
+            )
+        else:
+            unmeasured = (
+                f" ({covered['unmeasured']} with no length)"
+                if covered['unmeasured']
+                else ''
+            )
+            clauses.append(
+                f"{cameras} recorded {covered['seconds']:.0f} s of its "
+                f"{covered['job_seconds']:.0f} s{' so far' if record.running else ''} "
+                f'in {segments}{unmeasured}'
+            )
+    clauses.append(f"{pictures} picture{'' if pictures == 1 else 's'} taken during it")
+    sentence = '; '.join(clauses) + '.'
+    # A sentence begins with a capital, but for a name: alfred's, a camera's.
+    if sentence.startswith(('the hub', 'no camera', 'a camera')):
+        sentence = sentence[0].upper() + sentence[1:]
+    return sentence
 
 
 def _segments(entries: List[dict]) -> List[tuple]:
@@ -778,7 +806,8 @@ def _recorded(
     """What the recordings during the job cover: how many segments, how many
     seconds of the job by any camera and by each, the seconds of each stage
     (`_stages`, in the stages' order), and the stretches over `limit` seconds
-    no camera recorded. A running job's end is its latest segment's.
+    no camera recorded. A running job's end, until it ends, is the latest of
+    its last read and its latest segment's end.
     `unmeasured` counts the segments kept with no start or no length, which
     cover nothing: `segments` counts them all."""
     segments = _segments(recorded)
@@ -797,7 +826,9 @@ def _recorded(
     if record.started_at is None or not segments:
         return out
     start = record.started_at
-    end = record.finished_at or max(b for _, b in segments)
+    end = record.finished_at or max(
+        [b for _, b in segments] + [s.at for s in record.samples]
+    )
     merged = _union(segments)
     out['seconds'] = _within(merged, start, end)
     out['job_seconds'] = round((end - start).total_seconds(), 3)

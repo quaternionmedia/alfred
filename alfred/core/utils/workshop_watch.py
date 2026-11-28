@@ -245,7 +245,12 @@ class Watcher:
             revisions = prior.get('revisions', 0) + (1 if again else 0)
             try:
                 with self.lock:
-                    body = fit(report(record, self.things()), workshop.BODY_MOST)
+                    body = fit(
+                        report(
+                            record, self.things(), recordings=self.keeps_recordings()
+                        ),
+                        workshop.BODY_MOST,
+                    )
                     segments = self._segments_of(record.id)
                     when = (
                         record.finished_at.isoformat() if record.finished_at else None
@@ -500,6 +505,11 @@ class Watcher:
     def record(self, job_id: str) -> Optional[JobRecord]:
         with self.lock:
             return self.records.get(job_id)
+
+    def keeps_recordings(self) -> bool:
+        """Whether the hub keeps recordings: it named the surface when last read."""
+        with self.lock:
+            return self.recordings is not None
 
     def things(self) -> list:
         """The pictures and the recordings the hub lists, as things shown."""

@@ -149,10 +149,11 @@ def jobReport(
     the `gaps`: stretches of the job longer than `gap_seconds` with no
     picture. This is what alfred says back to the hub when a job finishes.
     It shows what the record holds and nothing of how the print went.
+    `recordings` is null from a hub that keeps no recordings.
     """
     watcher, record = watched_job(job_id)
     things = watcher.things() + (library_clips(record) if library else [])
-    return report(record, things, gap_seconds)
+    return report(record, things, gap_seconds, recordings=watcher.keeps_recordings())
 
 
 PICTURE_ROUTE = '/photos/pictures/file'
