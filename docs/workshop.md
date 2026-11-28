@@ -230,7 +230,9 @@ family's members said of a job. `stages` is cut at 200 and `gaps` at 50, with
 alfred always runs with MongoDB, so what the watcher saw is stored: one
 `WorkshopRecord` document per job (`alfred/core/models/workshop.py`) holding
 the job's facts, each read of it (`at`, `stage`, `progress`, and whether it was
-an `event`, a `read` or the `hub`'s list), and what alfred said to the hub of it. Each api process
+an `event`, a `read` or the `hub`'s list, each time to the millisecond, as
+MongoDB keeps one, so a record read back matches the one in memory), and what
+alfred said to the hub of it. Each api process
 saves what changed in a cycle, merged with what is stored, and reads the others'
 back at the start of the next, so they agree to within one poll. A restart keeps
 the stages. A database that is down is noted in `GET /workshop` (`store_error`)

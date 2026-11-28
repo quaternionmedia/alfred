@@ -7,7 +7,7 @@ in it, after it, at no time, at another site's camera and from an upload.
 
 import ast
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 
@@ -331,6 +331,39 @@ class TestTheHubsOwnStages:
         assert len([s for s in record.samples if s.source == 'hub']) == len(HUB_STAGES)
         assert len(record.samples) <= 12 + len(HUB_STAGES)
         assert [s['stage'] for s in stages(record)] == [s for _, s in HUB_STAGES]
+
+    def test_a_round_trip_through_the_store_takes_nothing_again(self):
+        # BSON keeps a time to the millisecond; the hub and alfred's clock give
+        # microseconds.
+        def kept(doc):
+            def ms(value):
+                if isinstance(value, datetime):
+                    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+                if isinstance(value, dict):
+                    return {k: ms(v) for k, v in value.items()}
+                if isinstance(value, list):
+                    return [ms(v) for v in value]
+                return value
+
+            return ms(doc)
+
+        fine = [
+            {'stage': s, 'from': at(c).replace('+00:00', '.123456+00:00')}
+            for c, s in HUB_STAGES[:3]
+        ]
+        record = JobRecord(JOB_ID)
+        running = job('homing', 0.1)
+        running['detail']['stages'] = fine
+        record.see(
+            running, parse_time(at('20:01:00').replace('+00:00', '.654321+00:00'))
+        )
+        before = list(record.samples)
+        record.merge(JobRecord.from_dict(kept(record.to_dict())))
+        record.see(
+            running, parse_time(at('20:01:02').replace('+00:00', '.987654+00:00'))
+        )
+        assert record.samples == before
+        assert record.summary()['hub_stages'] == 3
 
     def test_they_are_stored_as_the_hub_s(self):
         record = self.read_as_it_ran()

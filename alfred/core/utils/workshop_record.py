@@ -93,6 +93,13 @@ def parse_time(value) -> Optional[datetime]:
     return when if when.tzinfo is not None else None
 
 
+def to_the_millisecond(when: datetime) -> datetime:
+    """`when` as the store keeps it: BSON holds a time to the millisecond, so a
+    read kept at finer grain would not be the one read back, and would be taken
+    again beside it."""
+    return when.replace(microsecond=when.microsecond // 1000 * 1000)
+
+
 def shown(when: Optional[datetime]) -> Optional[str]:
     return when.astimezone(timezone.utc).isoformat() if when else None
 
@@ -200,6 +207,7 @@ class JobRecord:
             stage, began = item.get('stage'), parse_time(item.get('from'))
             if not isinstance(stage, str) or began is None or stage in TERMINAL:
                 continue
+            began = to_the_millisecond(began)
             if (began, stage) not in have:
                 self.samples.append(Sample(began, stage, None, 'hub'))
                 have.add((began, stage))
@@ -207,6 +215,9 @@ class JobRecord:
         self._thin()
 
     def _read(self, sample: Sample, final=False) -> None:
+        sample = Sample(
+            to_the_millisecond(sample.at), sample.stage, sample.progress, sample.source
+        )
         last = next((s for s in reversed(self.samples) if s.source != 'hub'), None)
         if final:
             self.samples = [s for s in self.samples if s.stage not in TERMINAL]
