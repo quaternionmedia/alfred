@@ -288,8 +288,9 @@ async def on_startup():
             WorkshopRecord,
         ],
     )
-    # Watching starts only where ALFRED_WORKSHOP_URL names a hub.
-    workshop_watch.start()
+    # Watching starts where a hub is set and the settings say to follow it as
+    # alfred starts (docs/workshop.md#driving-it).
+    workshop_watch.start_if_asked()
 
 
 @app.on_event("shutdown")

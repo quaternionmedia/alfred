@@ -23,7 +23,8 @@ library is imported and no ffmpeg is run.
 ## Turning it on
 
 Set `ALFRED_WORKSHOP_URL` to the hub's address, for apothecary on the same
-machine `http://127.0.0.1:6283`. Unset, alfred watches nothing and `GET
+machine `http://127.0.0.1:6283`, or keep one with `PUT /workshop/settings`
+([Driving it](#driving-it)). With neither, alfred watches nothing and `GET
 /workshop` says so. In the dev stack's container, the host is
 `host.docker.internal`, as for [the audio engine](configuration.md#docker-hosts-and-joe).
 
@@ -41,6 +42,7 @@ published test token `simulated-alfred-token`, for trying alfred against it.
 |---|---|
 | `ALFRED_WORKSHOP_URL` | the hub's base address |
 | `ALFRED_WORKSHOP_POLL` | seconds between alfred's reads of the jobs |
+| `ALFRED_WORKSHOP_START` | whether alfred follows the hub as it starts; on unless `0` |
 | `ALFRED_WORKSHOP_TOKEN` | the secret the hub's member table gives alfred, sent as a bearer token with what alfred says back, never shown |
 | `ALFRED_WORKSHOP_TIMEOUT` | seconds one request may take |
 
@@ -48,6 +50,112 @@ The watcher runs on a thread of each api process. What it saw of each job is
 kept in the database (see [What is kept](#what-is-kept)), so more than one
 process agrees and a restart loses nothing. [Configuration](configuration.md)
 lists the settings.
+
+## Driving it
+
+What alfred follows the hub with can be kept, and the watcher started and
+stopped, from outside the process: apothecary's hub does it from a window of its
+own, through its own server, and starts alfred as a member of its family.
+
+| Route | Body | Answers |
+|---|---|---|
+| `GET /workshop/settings` | | the settings |
+| `PUT /workshop/settings` | any of `{"hub": "http://127.0.0.1:6283", "poll": 2, "start": true}`; `null` takes one back | the settings, or 422 `workshop_setting_refused` naming each value that cannot be kept, and nothing is kept then |
+| `PUT /workshop/token` | `{"token": "..."}` | the settings, or 422 `workshop_setting_refused`: no hub to keep it for, or not a token (the value is never repeated) |
+| `DELETE /workshop/token` | | the settings |
+| `POST /workshop/start` | | `GET /workshop`'s state, or 503 `workshop_missing` with no hub |
+| `POST /workshop/stop` | | `GET /workshop`'s state |
+
+Each write is sent with `Content-Type: application/json`, a body or none
+([Who may](#who-may)). The settings, as `GET /workshop/settings` and every write
+answer them:
+
+```json
+{
+  "hub": "http://127.0.0.1:6283",
+  "poll": 2,
+  "start": true,
+  "token": {"set": true, "from": "kept", "kept_for": "http://127.0.0.1:6283"},
+  "from": {"hub": "kept", "poll": "environment", "start": "default"},
+  "problems": [],
+  "listener": {"started": true}
+}
+```
+
+- **Where each comes from**, in `from`: `kept`, by the routes above; else
+  `environment`, `ALFRED_WORKSHOP_URL`, `ALFRED_WORKSHOP_POLL` and
+  `ALFRED_WORKSHOP_START`; else `default`: no hub, 10 seconds, and following
+  wherever a hub is named. A kept `hub` is an origin, `http(s)://host[:port]`;
+  a kept `poll` is whole seconds from 1 to 60.
+- **The token** is only said as whether one is sent (`token.set`), where it came
+  from (`kept`, `environment`, or null) and the hub a kept one is for. It goes to
+  the hub it was given for and to no other: the kept one to the hub it was kept
+  for, `ALFRED_WORKSHOP_TOKEN` to `ALFRED_WORKSHOP_URL`'s hub. A hub kept since is
+  sent neither until its own token is kept. Forgetting the kept one sends the
+  environment's again.
+- **Kept** is two files in `ALFRED_STATE_DIR`, each written whole and readable
+  by this account alone: `workshop.json` and `workshop-token`. A folder alfred
+  makes for them is one only it can enter; one that is there already is left as
+  it is. `problems` names one that does not read, and the settings
+  are then the environment's or the default; keeping settings again sets an
+  unreadable `workshop.json` aside as `workshop.json.unreadable`.
+- **A watcher that runs** takes settings kept at once where it is waiting to try
+  the hub again, and at the hub's next word where it is following the stream
+  (the hub's heartbeat comes every 15 seconds if nothing else does). It then
+  reads the hub as the settings now stand. `POST /workshop/stop` lets go of the
+  stream the same way; `GET /workshop`'s `started` says whether the watcher runs
+  (its `following` is false for the moment between two streams).
+- **`start`** is whether the watcher follows the hub as alfred starts. The
+  routes start and stop it now, and keep nothing.
+
+### Who may
+
+Reading the settings is anyone's who is signed in, as `GET /workshop` is. The
+five writes are an admin's, and each is refused unless:
+
+- it is sent to `localhost` or an address, such as `127.0.0.1:1732`: a page
+  re-pointed at 127.0.0.1 (DNS rebinding) sends the name it was loaded from,
+  whether or not its browser sends an `Origin`, so it is refused (403
+  `page_refused`);
+- the browser does not mark it `Sec-Fetch-Site: cross-site` (403
+  `page_refused`);
+- its `Origin`, where it has one, is alfred's own page at the address the
+  request was sent to (403 `page_refused`);
+- it says `Content-Type: application/json`, with or without a body (415
+  `json_required`). No page on another site can send that without asking the
+  browser's preflight first, which alfred never answers, so this holds in a
+  browser that sends no `Origin` or no `Sec-Fetch-Site` at all.
+
+A session is a bearer token, which a browser never adds by itself, so with
+accounts a page on another site cannot drive these. Under
+`ALFRED_DEV_SKIP_AUTH` every caller is the dev user, an admin, and the rules
+above are what stands between a page open in a browser on this machine and
+alfred's hub and token. A client that is not a browser sends no `Origin`:
+apothecary's server, forwarding its window to `127.0.0.1` with
+`Content-Type: application/json`, is judged by its session alone, which under
+the bypass is the dev user's. Under real accounts the hub would need an admin's
+session to drive alfred, and holds none.
+
+What the rules leave: a page that some other server on this machine served at
+alfred's own address and port before alfred took it, still open in a tab,
+counts as alfred's own.
+
+### Started by the hub
+
+apothecary's hub starts and stops the members its table names, each with no
+secret in the table: `command`, `url`, `cwd`, `ready` and `environment`. For
+alfred:
+
+- `ready` is `/healthz`: it answers 200 `{"ok": true}`, not a redirect, with no
+  session or database, once alfred is serving, which is after its startup has
+  connected the database.
+- `environment` names `ALFRED_ENV_FILE`, a file of settings that holds
+  `ALFRED_SECRET_KEY` and the database's
+  ([A file of settings](configuration.md#a-file-of-settings)), and may hold
+  `ALFRED_WORKSHOP_URL` and `ALFRED_STATE_DIR`, which are no secret.
+- the token comes from the hub as alfred runs, by `PUT /workshop/token`, kept
+  for the hub as then set. `ALFRED_WORKSHOP_TOKEN` still works where no token is
+  kept.
 
 ## Trying it against the simulated hub
 
@@ -152,11 +260,12 @@ Panels menu, and the editor's layout is as it was.
 
 Seen by anyone signed in, as the media library is: the workshop belongs to the
 server, not to one account. Each answer is computed on read from what the
-watcher holds; none is stored.
+watcher holds; none is stored. The routes that drive the watcher are in
+[Driving it](#driving-it).
 
 | Route | Answers |
 |---|---|
-| `GET /workshop` | whether a hub is configured and answers, the stream, how many changes were missed, the jobs alfred has been told of (running first, then the newest) and what it said back about each finished one |
+| `GET /workshop` | whether a hub is configured and answers, whether the watcher is `started`, the stream, how many changes were missed, the jobs alfred has been told of (running first, then the newest) and what it said back about each finished one |
 | `GET /workshop/jobs/{id}/timeline` | the job's stages and every picture in time order, with its place against the job and the stage and progress it stands at |
 | `GET /workshop/jobs/{id}/report` | the stages with their durations and pictures, counts, what the pictures' times rest on, and the gaps with no picture |
 | `GET /workshop/jobs/{id}/timelapse` | the job's pictures as an edit: [A timelapse](#a-timelapse) |

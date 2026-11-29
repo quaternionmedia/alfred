@@ -20,11 +20,13 @@ from fastapi.testclient import TestClient
 from otto.models import Edl
 
 from alfred import config
+from alfred.core import origins
 from alfred.core.errors import REFUSALS, Code, Refusal
 from alfred.core.models.render import Render
 from alfred.core.routes import captions as caption_routes
 from alfred.core.routes import render as render_routes
 from alfred.core.routes.templates import TEMPLATE_NAMES
+from alfred.core.routes.users import current_active_superuser
 from alfred.core.utils import (
     audio_engine,
     bucket,
@@ -38,6 +40,7 @@ from alfred.core.utils.encoding import QUALITIES
 from alfred.core.utils.media import RefusedEdl, check_edl
 from alfred.main import app
 from tests.unit.render_harness import (
+    ADMIN,
     OWNER,
     TEMPLATE_EDL,
     FakeQueue,
@@ -64,6 +67,7 @@ COVERED = [
     'alfred/core/routes/project.py',
     'alfred/core/routes/render.py',
     'alfred/core/routes/workshop.py',
+    'alfred/core/origins.py',
     'alfred/core/utils/bucket.py',
     'alfred/core/utils/concurrency.py',
     'alfred/core/utils/support_mail.py',
@@ -460,6 +464,41 @@ def workshop_missing(world):
     )
 
 
+def as_an_admin(world):
+    """The workshop's controls are an admin's; `close` takes this back."""
+    app.dependency_overrides[current_active_superuser] = lambda: ADMIN
+
+
+# Where apothecary's server sends the workshop's controls (`origins.judge`).
+AT_ALFRED = {'Host': '127.0.0.1:1732'}
+
+
+def workshop_setting_refused(world):
+    as_an_admin(world)
+    return (
+        world.client.put('/workshop/settings', json={'poll': 0}, headers=AT_ALFRED),
+        'poll is a whole number of seconds from 1 to 60',
+    )
+
+
+def page_refused(world):
+    as_an_admin(world)
+    headers = {**AT_ALFRED, 'Origin': 'http://elsewhere.test'}
+    sent = {k.lower(): v for k, v in headers.items()}
+    return (
+        world.client.put('/workshop/settings', json={'poll': 5}, headers=headers),
+        origins.judge({**sent, 'content-type': 'application/json'})[1],
+    )
+
+
+def json_required(world):
+    as_an_admin(world)
+    return (
+        world.client.post('/workshop/stop', headers=AT_ALFRED),
+        origins.judge({'host': AT_ALFRED['Host']})[1],
+    )
+
+
 def previews_busy(world):
     """Every slot taken -- the one there is, by the test -- so the preview
     waits its turn, which does not come, and is turned away."""
@@ -516,6 +555,9 @@ REQUESTS = {
     Code.AUDIO_ENGINE_REFUSED: audio_engine_refused,
     Code.AUDIO_ENGINE_FAILED: audio_engine_failed,
     Code.WORKSHOP_MISSING: workshop_missing,
+    Code.WORKSHOP_SETTING_REFUSED: workshop_setting_refused,
+    Code.PAGE_REFUSED: page_refused,
+    Code.JSON_REQUIRED: json_required,
     Code.PREVIEWS_BUSY: previews_busy,
     Code.MAIL_NOT_CONFIGURED: mail_not_configured,
     Code.MAIL_NOT_QUEUED: mail_not_queued,

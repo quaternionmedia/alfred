@@ -95,6 +95,11 @@ All four are read by the api.
 | `ALFRED_WORKSHOP_TOKEN` | unset: none sent | The hub's secret for alfred, from the member table of apothecary's hub. Sent as a bearer token with the one observation alfred posts per finished job, and with nothing else. Never shown, logged or put in an answer. |
 | `ALFRED_WORKSHOP_TIMEOUT` | `10` | Seconds one request to the hub may take. |
 | `ALFRED_WORKSHOP_POLL` | `10` | Seconds between the watcher's reads of the hub's jobs. A stage is known to no finer than this, since the hub says only that a job began and ended. |
+| `ALFRED_WORKSHOP_START` | on | Whether the watcher follows the hub as alfred starts, where a hub is named: off for `0`, `false`, `no`, `off` or anything else not `1`, `true`, `yes` or `on`. |
+
+The hub, the poll and the start, and the token, can also be kept by `PUT
+/workshop/settings` and `PUT /workshop/token`, and what is kept wins over these:
+[Driving it](workshop.md#driving-it).
 
 [Captions](captions.md#the-audio-engine) has what alfred asks the engine, and
 vox's README the contract itself.
@@ -127,6 +132,28 @@ alfred also reads what the stacks wire for it, which is not for setting:
   `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD` and `EMAIL_SENDTO`;
 - otto reads `LOG_DIR` on import, for log files of its own, which alfred never
   asks for: setting it changes nothing here.
+
+## What alfred keeps for itself
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ALFRED_STATE_DIR` | `~/.local/state/alfred` | The folder alfred keeps what it is told to remember across restarts in: the workshop's settings and token, as `PUT /workshop/settings` and `PUT /workshop/token` keep them ([Driving it](workshop.md#driving-it)). Each file is readable by alfred's account alone; a folder alfred makes for them is one only it can enter, and one that is there already is left as it is. Read by the api. In a container, a mounted path, or what is kept goes with the container. |
+
+## A file of settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ALFRED_ENV_FILE` | unset: none read | A file of settings alfred reads before any other, for a launcher that may hold no secret: apothecary's hub starts alfred from a table of its own ([Started by the hub](workshop.md#started-by-the-hub)), which names this file rather than `ALFRED_SECRET_KEY` and the database. The stacks keep it out: they hand their services env files themselves, and a path on the host names nothing in a container. |
+
+One `NAME=value` a line, `export` allowed before it; blank lines and lines
+starting `#` or `;` are passed over, a value in matching quotes is taken without
+them, and nothing in a value is expanded or unescaped. A setting in the
+environment wins over the file's.
+
+alfred does not start, and says why, for a file that cannot be read, that others
+than its owner can read or write (it holds secrets: `chmod 600` it), or a line
+that is no setting; the sentence names the file and the line and never what is
+in it.
 
 ## The signing key
 

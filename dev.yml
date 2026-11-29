@@ -32,6 +32,10 @@ x-alfred-settings: &alfred-settings
   ALFRED_WORKSHOP_TOKEN:
   ALFRED_WORKSHOP_TIMEOUT:
   ALFRED_WORKSHOP_POLL:
+  ALFRED_WORKSHOP_START:
+  # Where the workshop's kept settings and token are: a mounted path, to outlive
+  # the container. docs/configuration.md#what-alfred-keeps-for-itself.
+  ALFRED_STATE_DIR:
 
 # One per field of vox's EngineContract, in its order. Compose takes names,
 # not patterns; test_stack_settings.py holds the list to the contract.
