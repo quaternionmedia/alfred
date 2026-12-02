@@ -22,6 +22,7 @@ the one observation, sent with the member token, is answered 201 and is on `GET
 
 import base64
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -33,8 +34,12 @@ import httpx
 import pytest
 
 from alfred import config
-from alfred.core.utils import workshop
-from alfred.core.utils.workshop_record import timeline
+from alfred.core.utils import workshop, workshop_watch
+from alfred.core.utils.workshop_record import (
+    parse_time,
+    timeline,
+    to_the_millisecond,
+)
 from alfred.core.utils.workshop_watch import Watcher
 from tests.conftest import apothecary_python
 from tests.unit.workshop_world import MemoryStore
@@ -147,6 +152,8 @@ class Recording(workshop.HttpTransport):
 @pytest.fixture
 def watching(hub, monkeypatch):
     Recording.seen = []
+    # The wait for a job's last segment, short enough for a trial.
+    monkeypatch.setattr(workshop_watch, 'GRACE_SECONDS', 5)
     monkeypatch.setattr(config, 'WORKSHOP_URL', hub['base'])
     monkeypatch.setattr(config, 'WORKSHOP_POLL', 1)
     monkeypatch.setattr(config, 'WORKSHOP_TOKEN', TOKEN)
@@ -160,6 +167,40 @@ def keep_a_picture(base, name):
     )
     assert res.status_code == 201, res.text
     return res.json()
+
+
+# A segment as a browser's recorder begins one: alfred opens none, so its bytes past
+# WebM's first four, which the hub checks, are nothing in particular.
+WEBM = b'\x1a\x45\xdf\xa3' + bytes(256)
+
+
+def add_a_camera(base):
+    res = httpx.post(
+        f'{base}/sites/garage/cameras', json={'host': 'printer_1'}, timeout=10
+    )
+    assert res.status_code == 201, res.text
+    return res.json()['camera']['name']
+
+
+def keep_a_recording(base, camera, job_id, seconds):
+    res = httpx.post(
+        f'{base}/photos/recordings',
+        params={'site': 'garage', 'camera': camera, 'job': job_id, 'seconds': seconds},
+        content=WEBM,
+        timeout=10,
+    )
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def job_ended(base, job_id, within=90.0):
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        got = httpx.get(f'{base}/jobs/{job_id}', timeout=10)
+        if got.status_code == 200 and got.json()['outcome'] != 'running':
+            return got.json()
+        time.sleep(0.25)
+    pytest.fail(f'job {job_id} still running after {within:.0f} s')
 
 
 def start_a_print(base):
@@ -192,6 +233,7 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     thread = threading.Thread(target=watcher.run, args=(stop,), daemon=True)
     thread.start()
     try:
+        camera = add_a_camera(base)
         keep_a_picture(base, 'before-the-print')
         time.sleep(2.5)
         job_id = start_a_print(base)
@@ -199,6 +241,12 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
         keep_a_picture(base, 'during-one')
         time.sleep(4)
         keep_a_picture(base, 'during-two')
+        # The page keeps a camera's last segment at its next read of the board,
+        # after the job ended: what it recorded of the last five seconds. The
+        # report waits for it.
+        ended = job_ended(base, job_id)
+        assert ended['outcome'] == 'done'
+        segment = keep_a_recording(base, camera, job_id, 5)
         for _ in range(60):
             if watcher.reports.get(job_id, {}).get('state') in (
                 'posted',
@@ -216,10 +264,21 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     record = watcher.record(job_id)
     assert (record.outcome, record.kind, record.site) == ('done', 'print', 'garage')
     assert record.watched, 'alfred read the job while it ran'
-    # The hub says each stage change on its stream: the stage rests on that.
-    assert {s['basis'] for s in timeline(record, [])['stages'] if s['stage']} == {
-        'events'
-    }
+    seen_stages = [s for s in timeline(record, [])['stages'] if s['stage']]
+    listed = (ended.get('detail') or {}).get('stages')
+    if listed is None:
+        # A hub that says each stage change on its stream, and lists none: the
+        # stages rest on the events.
+        assert {s['basis'] for s in seen_stages} == {'events'}
+    else:
+        # A hub that lists the job's stages: they are its own, from when each
+        # began, to the millisecond, as alfred keeps a time.
+        assert [(s['stage'], s['from'], s['basis']) for s in seen_stages] == [
+            (s['stage'], to_the_millisecond(parse_time(s['from'])).isoformat(), 'hub')
+            for s in listed
+            if s['stage'] not in ('done', 'cancelled', 'failed')
+        ]
+        assert 'homing' in [s['stage'] for s in seen_stages]  # the G28
 
     seen = timeline(record, watcher.things())
     # The simulated server keeps pictures of its own (a whiteboard); these four
@@ -235,6 +294,14 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert by_name['during-two']['progress'] > by_name['during-one']['progress']
     assert by_name['after-the-print']['position'] == 'after'
     assert {e['time_basis'] for e in by_name.values()} == {'captured'}
+    # The segment is lined up with its job, at the stage it started in.
+    [recorded] = [e for e in seen['entries'] if e['kind'] == 'recording']
+    assert (recorded['path'], recorded['job'], recorded['position']) == (
+        segment['path'],
+        job_id,
+        'during',
+    )
+    assert recorded['stage'] == 'printing' and recorded['duration'] == 5.0
 
     kept = httpx.get(
         f'{base}/surfaces/contributed', params={'surface': 'jobs', 'by': 'alfred'}
@@ -243,12 +310,20 @@ def test_a_simulated_print_is_watched_lined_up_and_reported(watching):
     assert observation['by'] == 'alfred' and observation['frame'] == 'none'
     assert observation['body']['format'] == 'alfred.job-report/1'
     assert observation['body']['pictures']['during'] >= 2
+    assert observation['body']['recordings']['segments'] == 1
+    assert 0 < observation['body']['recordings']['seconds'] <= 5.0
+    assert re.fullmatch(
+        rf'{camera} recorded [45] s of its \d+ s in 1 segment; \d+ pictures? taken '
+        'during it.',
+        observation['body']['said'],
+    ), observation['body']['said']
     assert observation['recorded_at']
 
     asked = set(Recording.seen)
     assert asked <= {
         ('GET', '/surfaces/jobs'),
         ('GET', '/surfaces/pictures'),
+        ('GET', '/surfaces/recordings'),
         ('GET', '/surfaces/events'),
         ('GET', '/surfaces/contributed'),
         ('POST', '/surfaces/contributed'),

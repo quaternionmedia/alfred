@@ -7,31 +7,41 @@ in it, after it, at no time, at another site's camera and from an upload.
 
 import ast
 import json
+from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from otto.models import Edl
 
 from alfred.core.utils import workshop_record as record_module
 from alfred.core.utils.workshop import BODY_MOST
 from alfred.core.utils.workshop_record import (
+    CLIP_LEAST,
     JobRecord,
     clip_from_file,
+    cut,
     fit,
     parse_time,
     pictures_from,
+    recordings_from,
     report,
     stages,
     timeline,
 )
 from tests.unit.workshop_world import (
     ENDED_AT,
+    HUB_STAGES,
     JOB_ID,
     PICTURES,
+    RECORDINGS,
     SAMPLES,
+    SITE,
     at,
     ended,
     job,
     picture,
+    recording,
 )
 
 
@@ -231,19 +241,160 @@ class TestWhatEachStageRestsOn:
         assert {s['basis'] for s in made['stages']} == {'events'}
 
 
+class TestTheHubsOwnStages:
+    """A hub that lists a job's stages (`detail.stages`, each from when it
+    began): the stages are its own, and alfred's reads give progress alone."""
+
+    def listed(self, upto=None):
+        return [(c, s) for c, s in HUB_STAGES if upto is None or c <= upto]
+
+    def read_as_it_ran(self):
+        """Read at `SAMPLES`'s clocks, each read carrying the list so far, and
+        each saying the stage the hub said last, as `detail.stage` does."""
+        record = JobRecord(JOB_ID)
+        for clock, _stage, progress in SAMPLES:
+            so_far = self.listed(clock)
+            record.see(
+                job(so_far[-1][1], progress, stages=so_far), parse_time(at(clock))
+            )
+        record.see(
+            {
+                **ended(),
+                'detail': {
+                    **ended()['detail'],
+                    'stages': [{'stage': s, 'from': at(c)} for c, s in HUB_STAGES]
+                    + [{'stage': 'done', 'from': ENDED_AT}],
+                },
+            },
+            parse_time(ENDED_AT),
+        )
+        return record
+
+    def test_the_stages_are_the_hub_s_from_when_each_began(self):
+        made = stages(self.read_as_it_ran())
+        assert [(s['stage'], s['from'], s['basis']) for s in made] == [
+            (stage, at(clock), 'hub') for clock, stage in HUB_STAGES
+        ]
+        # Each ends where the next begins, and the last at the job's end; none
+        # is in question.
+        assert made[-1]['until'] == ENDED_AT and made[-1]['seconds'] == 50.0
+        assert {s['unwatched_seconds'] for s in made} == {0.0}
+
+    def test_progress_still_rests_on_the_reads(self):
+        lined = timeline(self.read_as_it_ran(), pictures_from(PICTURES))
+        at_12 = next(e for e in lined['entries'] if e['at'] == at('20:12:00'))
+        assert (at_12['stage'], at_12['progress']) == ('printing', 0.35)
+        assert at_12['progress_as_of'] == at('20:10:00')
+        at_2 = next(e for e in lined['entries'] if e['at'] == at('20:02:00'))
+        assert (
+            at_2['stage'] == 'heating'
+        )  # the hub's, not the read's 'heating' at 20:00:10
+
+    def test_a_read_with_an_older_stage_word_does_not_split_a_stage(self):
+        record = self.read_as_it_ran()
+        record.see(
+            job('homing', 0.0, stages=self.listed('20:00:40')),
+            parse_time(at('20:00:41')),
+        )
+        assert [s['stage'] for s in stages(record)] == [s for _, s in HUB_STAGES]
+
+    def test_a_job_read_only_at_its_begin_and_end_knows_its_stages_from_the_hub(self):
+        record = JobRecord(JOB_ID)
+        record.see(job(stages=self.listed('20:00:00')), parse_time(at('20:00:00')))
+        record.see(
+            {
+                **ended(),
+                'detail': {
+                    **ended()['detail'],
+                    'stages': [{'stage': s, 'from': at(c)} for c, s in HUB_STAGES],
+                },
+            },
+            parse_time(ENDED_AT),
+        )
+        assert (record.watched, record.stages_known) == (False, True)
+        made = report(record, [])
+        assert [s['stage'] for s in made['stages']] == [s for _, s in HUB_STAGES]
+        assert not any('not reading' in n for n in made['notes'])
+        assert record.summary()['hub_stages'] == len(HUB_STAGES)
+
+    def test_the_hub_s_stages_are_kept_whole_when_reads_are_thinned(self, monkeypatch):
+        monkeypatch.setattr(record_module, 'SAMPLES_MOST', 12)
+        record = self.read_as_it_ran()
+        record.see(
+            job('printing', 0.5, stages=self.listed()), parse_time(at('20:15:00'))
+        )
+        for second in range(40):
+            record.see(
+                job('printing', 0.5 + second / 1000),
+                parse_time(at(f'20:16:{second:02d}')),
+            )
+        assert len([s for s in record.samples if s.source == 'hub']) == len(HUB_STAGES)
+        assert len(record.samples) <= 12 + len(HUB_STAGES)
+        assert [s['stage'] for s in stages(record)] == [s for _, s in HUB_STAGES]
+
+    def test_a_round_trip_through_the_store_takes_nothing_again(self):
+        # BSON keeps a time to the millisecond; the hub and alfred's clock give
+        # microseconds.
+        def kept(doc):
+            def ms(value):
+                if isinstance(value, datetime):
+                    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+                if isinstance(value, dict):
+                    return {k: ms(v) for k, v in value.items()}
+                if isinstance(value, list):
+                    return [ms(v) for v in value]
+                return value
+
+            return ms(doc)
+
+        fine = [
+            {'stage': s, 'from': at(c).replace('+00:00', '.123456+00:00')}
+            for c, s in HUB_STAGES[:3]
+        ]
+        record = JobRecord(JOB_ID)
+        running = job('homing', 0.1)
+        running['detail']['stages'] = fine
+        record.see(
+            running, parse_time(at('20:01:00').replace('+00:00', '.654321+00:00'))
+        )
+        before = list(record.samples)
+        record.merge(JobRecord.from_dict(kept(record.to_dict())))
+        record.see(
+            running, parse_time(at('20:01:02').replace('+00:00', '.987654+00:00'))
+        )
+        assert record.samples == before
+        assert record.summary()['hub_stages'] == 3
+
+    def test_they_are_stored_as_the_hub_s(self):
+        record = self.read_as_it_ran()
+        back = JobRecord.from_dict(record.to_dict())
+        assert stages(back) == stages(record)
+        assert back.samples == record.samples
+
+
 class TestTheTimeBasis:
     """A picture's time in the hub is its file's: a reader is told how much of
     the line-up rests on which."""
 
     def test_the_report_counts_what_each_picture_in_the_job_rests_on(self):
         made = report(watched(), pictures_from(PICTURES))
-        assert made['time_basis'] == {'captured': 5, 'filed': 1, 'file_modified': 0}
+        assert made['time_basis'] == {
+            'captured': 5,
+            'recorded': 0,
+            'filed': 1,
+            'file_modified': 0,
+        }
 
     def test_pictures_outside_the_job_are_not_counted(self):
         made = report(
             watched(), pictures_from([picture('19:55:00'), picture('20:40:00')])
         )
-        assert made['time_basis'] == {'captured': 0, 'filed': 0, 'file_modified': 0}
+        assert made['time_basis'] == {
+            'captured': 0,
+            'recorded': 0,
+            'filed': 0,
+            'file_modified': 0,
+        }
 
     def test_a_clip_adds_to_the_files_time(self):
         clip = clip_from_file('videos/a.mp4', parse_time(at('20:10:00')), None)
@@ -587,3 +738,307 @@ class TestTheTimelapse:
 
         edl = Edl(**self.made()['edl'])
         assert [c.type for c in edl.clips] == ['image'] * 6
+
+
+class TestRecordings:
+    """A camera's recordings of the job, as the hub's `recordings` surface lists
+    them: lined up by the job they name, their coverage reported, and a cut made
+    of a few seconds of each stage."""
+
+    def test_a_segment_is_read_with_its_job_its_start_and_its_length(self):
+        [shown] = recordings_from([recording('20:05:00', seconds=42.5)])
+        assert (shown.kind, shown.time_basis, shown.source, shown.duration) == (
+            'recording',
+            'recorded',
+            'apothecary.recordings',
+            42.5,
+        )
+        assert shown.job == JOB_ID and shown.camera == {
+            'site': SITE,
+            'name': 'camera_1',
+        }
+        assert shown.path.endswith('-garage--camera_1.webm')
+        # What does not carry a path is not a recording.
+        assert recordings_from([{'job': JOB_ID}, 'nonsense']) == []
+
+    def test_another_job_s_segment_is_left_out_whatever_its_time(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        assert lined['counts']['excluded_other_job'] == 1
+        assert all(e['job'] == JOB_ID for e in lined['entries'])
+        # A segment stands at the stage it started in.
+        first = lined['entries'][0]
+        assert (first['at'], first['stage'], first['position']) == (
+            at('20:00:30'),
+            'heating',
+            'during',
+        )
+        assert lined['time_basis']['recorded'] == len(RECORDINGS) - 1
+
+    def test_the_report_says_what_the_recordings_cover_and_leaves_the_pictures_as_they_were(
+        self,
+    ):
+        alone = report(watched(), pictures_from(PICTURES))
+        both = report(watched(), pictures_from(PICTURES) + recordings_from(RECORDINGS))
+        assert both['pictures'] == alone['pictures']
+        assert both['gaps'] == alone['gaps']
+        made = both['recordings']
+        assert made['segments'] == len(RECORDINGS) - 1
+        # 20:00:30 to 20:10:30 and 20:20 to 20:30, of a half-hour job.
+        assert (made['seconds'], made['job_seconds']) == (1200.0, 1800.0)
+        assert made['cameras'] == {'camera_1': 1200.0, 'camera_2': 60.0}
+        # The half minute before the first segment is under a gap; the ten minutes
+        # between the two runs are not.
+        assert made['unrecorded'] == [
+            {'from': at('20:10:30'), 'until': at('20:20:00'), 'seconds': 570.0}
+        ]
+        by_stage = {s['stage']: s['recorded_seconds'] for s in both['stages']}
+        assert by_stage['starting'] == 0.0
+        assert by_stage['heating'] == 150.0  # 20:00:30 to 20:03:00
+        assert by_stage['finishing'] == 60.0  # 20:29:00 to 20:30:00
+
+    def test_a_job_nobody_recorded_reports_nothing_recorded(self):
+        made = report(watched(), pictures_from(PICTURES))['recordings']
+        assert (made['segments'], made['seconds'], made['cameras']) == (0, 0.0, {})
+        assert made['unrecorded'] == [] and made['job_seconds'] is None
+
+    def test_the_cut_shows_a_few_seconds_of_each_stage_from_where_it_was_recorded(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], lambda path: f'hub/{path}', each=5.0)
+        assert made['format'] == 'alfred.job-cut/1'
+        shown = {s['stage']: s for s in made['stages']}
+        # starting has no recording; heating starts half a minute in, as recorded.
+        assert shown['starting']['shown_seconds'] == 0.0
+        assert [s['shown_seconds'] for s in made['stages'][1:]] == [5.0, 5.0, 5.0]
+        clips = made['edl']['clips']
+        assert [c['type'] for c in clips] == ['video'] * 3
+        heating, printing, finishing = clips
+        assert heating['name'] == 'hub/' + recording('20:00:30')['path']
+        assert (heating['inpoint'], heating['outpoint'], heating['start']) == (
+            0.0,
+            5.0,
+            0.0,
+        )
+        # printing began at 20:03, half a minute into the segment from 20:02:30.
+        assert printing['name'] == 'hub/' + recording('20:02:30')['path']
+        assert (printing['inpoint'], printing['outpoint']) == (30.0, 35.0)
+        assert finishing['name'] == 'hub/' + recording('20:29:00')['path']
+        assert finishing['start'] == 10.0 and made['seconds'] == 15.0
+
+    def test_the_cut_takes_one_camera_alone_and_crosses_a_segment_s_end(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], str, each=90.0, camera='camera_2')
+        # camera_2 recorded 20:05 to 20:06 alone: all of it, in printing.
+        assert [(s['stage'], s['shown_seconds']) for s in made['stages']] == [
+            ('starting', 0.0),
+            ('heating', 0.0),
+            ('printing', 60.0),
+            ('finishing', 0.0),
+        ]
+        many = cut(watched(), lined['entries'], str, each=90.0, camera='camera_1')
+        heating = [c for c in many['edl']['clips'] if c['start'] < 90.0]
+        # 90 s of heating from 20:00:30 runs over two segments.
+        assert [(c['inpoint'], c['outpoint']) for c in heating] == [
+            (0.0, 60.0),
+            (0.0, 30.0),
+        ]
+
+    def moments(self, made, starts):
+        """Each clip's stretch of the job, (from, until), by its segment's start."""
+        return [
+            (
+                starts[c['name']] + timedelta(seconds=c['inpoint']),
+                starts[c['name']] + timedelta(seconds=c['outpoint']),
+            )
+            for c in made['edl']['clips']
+        ]
+
+    def test_two_cameras_segments_never_show_a_moment_twice_or_go_back(self):
+        listed = [
+            recording('20:02:01', camera='camera_2'),
+            recording('20:02:30', camera='camera_1'),
+            recording('20:03:01', camera='camera_2'),
+            recording('20:03:30', camera='camera_1'),
+        ]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=5.0)
+        starts = {r['path']: parse_time(r['started_at']) for r in listed}
+        shown = self.moments(made, starts)
+        for (_, until), (later, _) in pairwise(shown):
+            assert later >= until, shown
+        # printing begins at 20:03: camera_2's last second of its first segment,
+        # then camera_1 from where that stopped, not from 20:03 again.
+        printing = [m for m in shown if m[0] >= parse_time(at('20:03:00'))]
+        assert [(a.time().isoformat(), b.time().isoformat()) for a, b in printing] == [
+            ('20:03:00', '20:03:01'),
+            ('20:03:01', '20:03:05'),
+        ]
+        assert [(s['stage'], s['shown_seconds']) for s in made['stages']] == [
+            ('starting', 0.0),
+            ('heating', 5.0),
+            ('printing', 5.0),
+            ('finishing', 0.0),
+        ]
+
+    def test_an_overlap_shorter_than_a_clip_is_not_cut(self):
+        # camera_2's segment runs 0.4 ms into printing, kept to the millisecond.
+        sliver = {
+            **recording('20:02:00', camera='camera_2'),
+            'started_at': '2026-11-16T20:02:00.000400+00:00',
+        }
+        listed = [sliver, recording('20:02:30')]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=5.0)
+        clips = made['edl']['clips']
+        assert all(c['outpoint'] > c['inpoint'] for c in clips), clips
+        assert all(c['duration'] >= CLIP_LEAST for c in clips), clips
+        # printing is camera_1's, from 20:03, half a minute into its segment.
+        assert (clips[-1]['name'], clips[-1]['inpoint']) == (listed[1]['path'], 30.0)
+
+    def test_a_stretch_that_goes_on_in_the_next_segment_has_no_fade_between(self):
+        lined = timeline(watched(), recordings_from(RECORDINGS))
+        made = cut(watched(), lined['entries'], str, each=90.0, camera='camera_1')
+        heating = [c for c in made['edl']['clips'] if c['start'] < 90.0]
+        # One shot across two segments: the renderer's fades at its two ends only.
+        assert [(c.get('fadeIn'), c.get('fadeOut')) for c in heating] == [
+            (None, 0),
+            (0, None),
+        ]
+        assert Edl(**made['edl']).clips[0].fadeIn == 1  # the renderer's own
+
+    def test_segments_the_hub_dated_an_upload_apart_are_still_one_shot(self):
+        # The hub dates each segment by its arrival less its length: the next of a
+        # camera's segments begins 50 ms after the last one ends.
+        first = recording('20:02:58')
+        second = {
+            **recording('20:03:58'),
+            'started_at': at('20:03:58').replace('+00:00', '.050000+00:00'),
+        }
+        lined = timeline(watched(), recordings_from([first, second]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        printing = [
+            c
+            for c in made['edl']['clips']
+            if c['inpoint'] >= 2.0 or c['name'] == second['path']
+        ]
+        assert [(c['name'], c.get('fadeIn'), c.get('fadeOut')) for c in printing] == [
+            (first['path'], None, 0),
+            (second['path'], 0, None),
+        ]
+        # Further apart than JOIN_GAP, they are two shots, each with the renderer's fades.
+        apart = {**second, 'started_at': at('20:04:00')}
+        lined = timeline(watched(), recordings_from([first, apart]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert all(
+            'fadeIn' not in c and 'fadeOut' not in c for c in made['edl']['clips']
+        )
+
+    def test_another_camera_where_one_stopped_is_another_shot(self):
+        first = recording('20:02:58')
+        switched = {
+            **recording('20:03:58', camera='camera_2'),
+            'started_at': at('20:03:58').replace('+00:00', '.050000+00:00'),
+        }
+        lined = timeline(watched(), recordings_from([first, switched]))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert all(
+            'fadeIn' not in c and 'fadeOut' not in c for c in made['edl']['clips']
+        )
+
+    def test_the_cut_counts_its_clips_by_media_type(self):
+        listed = RECORDINGS[:3] + [
+            {**recording('20:03:30', camera='camera_2'), 'type': 'video/mp4'}
+        ]
+        lined = timeline(watched(), recordings_from(listed))
+        made = cut(watched(), lined['entries'], str, each=90.0)
+        assert sum(made['types'].values()) == len(made['edl']['clips'])
+        assert set(made['types']) == {'video/webm', 'video/mp4'}
+        assert lined['entries'][0]['type'] == 'video/webm'
+
+    def test_the_report_says_itself_in_one_sentence(self):
+        recorded = report(
+            watched(), pictures_from(PICTURES) + recordings_from(RECORDINGS)
+        )
+        assert recorded['said'] == (
+            'camera_1, camera_2 recorded 1200 s of its 1800 s in 21 segments; '
+            '6 pictures taken during it.'
+        )
+        assert report(watched(), pictures_from(PICTURES))['said'] == (
+            'No camera recorded the job; 6 pictures taken during it.'
+        )
+        assert report(unwatched(), [])['said'] == (
+            'alfred did not read this job while it ran, so its stages are not '
+            'known; no camera recorded the job; 0 pictures taken during it.'
+        )
+
+    def test_a_job_alfred_did_not_read_still_says_what_was_recorded_of_it(self):
+        made = report(unwatched(), recordings_from(RECORDINGS))
+        assert made['said'] == (
+            'alfred did not read this job while it ran, so its stages are not '
+            'known; camera_1, camera_2 recorded 1200 s of its 1800 s in 21 '
+            'segments; 0 pictures taken during it.'
+        )
+        assert made['recordings']['seconds'] == 1200.0
+
+    def test_a_hub_that_keeps_no_recordings_is_not_said_to_have_none(self):
+        made = report(watched(), pictures_from(PICTURES), recordings=False)
+        assert made['recordings'] is None
+        assert {s['recorded_seconds'] for s in made['stages']} == {None}
+        assert made['said'] == (
+            'The hub keeps no recordings; 6 pictures taken during it.'
+        )
+        # Its pictures, gaps and notes are as they were.
+        kept = report(watched(), pictures_from(PICTURES))
+        for key in ('pictures', 'gaps', 'notes', 'time_basis'):
+            assert made[key] == kept[key]
+
+    def test_a_running_job_is_measured_to_its_last_read_not_its_last_segment(self):
+        record = JobRecord(JOB_ID)
+        for clock, stage, progress in SAMPLES:
+            record.see(job(stage, progress), parse_time(at(clock)))
+        # camera_1 stopped at 20:10:30; the job was read running at 20:29.
+        early = [recording(f'20:{m:02d}:30') for m in range(10)]
+        made = report(record, recordings_from(early))
+        assert made['recordings']['job_seconds'] == 1740.0
+        assert made['recordings']['unrecorded'] == [
+            {'from': at('20:10:30'), 'until': at('20:29:00'), 'seconds': 1110.0}
+        ]
+        assert made['said'] == (
+            'camera_1 recorded 600 s of its 1740 s so far in 10 segments; '
+            '0 pictures taken during it.'
+        )
+
+    def test_the_notes_are_the_pictures_as_the_counts_are(self):
+        nowhere = {**recording('20:05:00'), 'started_at': None}
+        alone = report(watched(), pictures_from(PICTURES))
+        both = report(
+            watched(),
+            pictures_from(PICTURES) + recordings_from(RECORDINGS + [nowhere]),
+        )
+        assert both['notes'] == alone['notes'] and both['pictures'] == alone['pictures']
+        # The recordings are counted under their own basis alone, and the others
+        # add up to the pictures in the job.
+        basis = both['time_basis']
+        assert basis['recorded'] == len(RECORDINGS) - 1
+        assert basis['captured'] + basis['filed'] + basis['file_modified'] == (
+            both['pictures']['during']
+        )
+
+    def test_a_segment_with_no_length_is_counted_and_said_without_a_measure(self):
+        # The hub keeps a segment's seconds to the millisecond: 0.0004 is 0.0.
+        short = recording('20:05:00', seconds=0.0)
+        made = report(watched(), recordings_from([short]))
+        assert {k: made['recordings'][k] for k in ('segments', 'unmeasured')} == {
+            'segments': 1,
+            'unmeasured': 1,
+        }
+        assert made['recordings']['job_seconds'] is None
+        assert made['recordings']['cameras'] == {'camera_1': 0.0}
+        assert made['said'] == (
+            'camera_1 kept 1 segment of it, which cannot be measured against the '
+            'job; 0 pictures taken during it.'
+        )
+        among = report(watched(), recordings_from(RECORDINGS + [short]))
+        assert among['said'] == (
+            'camera_1, camera_2 recorded 1200 s of its 1800 s in 22 segments '
+            '(1 with no length); 0 pictures taken during it.'
+        )

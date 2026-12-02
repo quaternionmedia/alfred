@@ -29,10 +29,17 @@ def at(clock: str, day: int = 16) -> str:
 
 
 def job(
-    stage='starting', progress=0.0, outcome='running', finished=None, job_id=JOB_ID
+    stage='starting',
+    progress=0.0,
+    outcome='running',
+    finished=None,
+    job_id=JOB_ID,
+    stages=None,
 ):
-    """A job as the hub's `jobs` surface carries it (jobs.py's `JobFacts`)."""
-    return {
+    """A job as the hub's `jobs` surface carries it (jobs.py's `JobFacts`);
+    with `stages`, (clock, stage) pairs, the hub's own list of them
+    (`detail.stages`, devices.py's `PrintJob._detail`)."""
+    made = {
         'id': job_id,
         'kind': 'print',
         'machine': {
@@ -51,6 +58,9 @@ def job(
         'progress': progress,
         'detail': {'sent': int(progress * 1000), 'total': 1000, 'stage': stage},
     }
+    if stages is not None:
+        made['detail']['stages'] = [{'stage': s, 'from': at(c)} for c, s in stages]
+    return made
 
 
 # What the watcher's reads of the hub saw, and when: (clock, stage, progress).
@@ -63,6 +73,18 @@ SAMPLES = [
     ('20:29:00', 'finishing', 0.99),
 ]
 ENDED_AT = at('20:30:00')
+
+# The stages a hub that lists them says of a print, each from when it began (the
+# lines in flight: G28, M109, G29, the first layer the slicer marks, the rest).
+HUB_STAGES = [
+    ('20:00:00', 'starting'),
+    ('20:00:05', 'homing'),
+    ('20:00:40', 'heating'),
+    ('20:02:30', 'probing'),
+    ('20:03:10', 'first layer'),
+    ('20:06:00', 'printing'),
+    ('20:29:10', 'finishing'),
+]
 
 
 def ended(outcome='done'):
@@ -96,6 +118,33 @@ PICTURES = [
     picture('20:06:00', camera='camera_9', site='shed'),  # another site's camera
     picture('20:15:00', name='bench-upload.jpg', camera=None, kept='upload'),
 ]
+
+
+def recording(clock, seconds=60.0, camera='camera_1', job_id=JOB_ID, site=SITE):
+    """A segment as `GET /photos/recordings` lists it (recordings.py's `entry`)."""
+    stamp = clock.replace(':', '')
+    return {
+        'path': f'captures/20261116T{stamp}.000-{site}--{camera}.webm',
+        'media': 'video',
+        'source': {'site': site, 'kind': 'camera', 'name': camera},
+        'job': job_id,
+        'started_at': at(clock),
+        'seconds': seconds,
+        'size': 7_000_000,
+        'type': 'video/webm',
+        'kept_by': 'apothecary',
+    }
+
+
+# camera_1 recorded the job a minute at a time from half a minute in, until 20:10:30,
+# and again from 20:20 to the end; camera_2 one minute while it printed; and a
+# segment of another job, at the same time on another machine.
+RECORDINGS = (
+    [recording(f'20:{m:02d}:30') for m in range(10)]
+    + [recording(f'20:{m:02d}:00') for m in range(20, 30)]
+    + [recording('20:05:00', camera='camera_2')]
+    + [recording('20:06:00', job_id='20261116T195900.000-dev_ttyUSB1')]
+)
 
 
 def change(seq, surface, key, body, when):
@@ -147,6 +196,8 @@ class StubHub:
     def __init__(self):
         self.jobs = []
         self.pictures = []
+        self.recordings = None  # None: a hub that keeps no recordings answers 404
+        self.recordings_reply = None  # (status, body): the recordings answer this
         self.observed = []
         self.stream_text = STREAM
         self.observe_status = 201
@@ -182,6 +233,10 @@ class StubHub:
             '/surfaces/pictures': ('pictures', self.pictures),
             '/surfaces/contributed': ('observations', self.observed),
         }.get(path)
+        if path == '/surfaces/recordings' and self.recordings_reply is not None:
+            return self.recordings_reply
+        if path == '/surfaces/recordings' and self.recordings is not None:
+            key = ('recordings', self.recordings)
         if key is None:
             return 404, {'detail': f'no surface is called {path!r}'}
         return 200, {'surface': path.rsplit('/', 1)[1], 'snapshot': {key[0]: key[1]}}
@@ -205,6 +260,12 @@ class MemoryStore:
         if self.down:
             raise ConnectionError('the database is down')
         return [dict(d) for d in self.documents.values()]
+
+    def said(self, job_id):
+        if self.down:
+            raise ConnectionError('the database is down')
+        said = (self.documents.get(job_id) or {}).get('said')
+        return dict(said) if isinstance(said, dict) else None
 
     def save(self, record, said=None):
         from alfred.core.utils.workshop_store import merged

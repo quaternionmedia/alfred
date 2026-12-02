@@ -3,9 +3,10 @@
 `GET /workshop` is the watcher's state: whether a hub is set, whether it
 answers, which jobs it has told of and what alfred said back. `GET
 /workshop/jobs/{id}/timeline` lines a job's stages up against the pictures
-taken around it, and `GET /workshop/jobs/{id}/report` counts them: stages and
-their durations, pictures at each, and the stretches with no picture
-(`utils.workshop_record`).
+taken and the recordings made around it, and `GET /workshop/jobs/{id}/report`
+counts them: stages and their durations, pictures at each, the stretches with
+no picture, and what the recordings cover (`utils.workshop_record`). `GET
+/workshop/jobs/{id}/timelapse` and `.../cut` answer edits made of them.
 
 All of it is computed on read from what the watcher holds
 (`utils.workshop_watch`): the reads of each job are kept in the database
@@ -16,9 +17,11 @@ alfred only reads the hub and says what it found; it sends no machine command.
 
 import os
 from datetime import datetime, timezone
+from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query
+from otto.getdata import content_types as FETCHED
 from otto.models import Edl
 
 from alfred import config
@@ -33,9 +36,11 @@ from ..utils.media import (
     library_file,
 )
 from ..utils.workshop_record import (
+    CUT_EACH,
     GAP_SECONDS,
     SECONDS_EACH,
     clip_from_file,
+    cut,
     report,
     timelapse,
     timeline,
@@ -144,10 +149,19 @@ def jobReport(
     the `gaps`: stretches of the job longer than `gap_seconds` with no
     picture. This is what alfred says back to the hub when a job finishes.
     It shows what the record holds and nothing of how the print went.
+    `recordings` is null from a hub that keeps no recordings, or whose
+    recordings have not read since alfred started (`recordings_unread` says
+    why).
     """
     watcher, record = watched_job(job_id)
     things = watcher.things() + (library_clips(record) if library else [])
-    return report(record, things, gap_seconds)
+    return report(
+        record,
+        things,
+        gap_seconds,
+        recordings=watcher.keeps_recordings(),
+        unread=watcher.recordings_unread(),
+    )
 
 
 PICTURE_ROUTE = '/photos/pictures/file'
@@ -195,6 +209,71 @@ def jobTimelapse(
     return {
         **made,
         'name': f'Timelapse of {record.part or record.id}',
+        'job': lined['job'],
+        'renderable': not problems,
+        'problems': problems,
+    }
+
+
+RECORDING_ROUTE = '/photos/recordings/file'
+
+
+def hub_recording(path: str) -> str:
+    """Where the hub serves a recording of its own, by the path it lists it by."""
+    return f"{workshop.describe()}{RECORDING_ROUTE}?path={quote(path, safe='/')}"
+
+
+@workshopAPI.get(
+    '/workshop/jobs/{job_id}/cut',
+    responses={
+        404: {'description': 'the workshop has told alfred of no such job'},
+        503: {'description': 'no workshop is configured, and why'},
+    },
+)
+def jobCut(
+    job_id: str,
+    each: float = Query(CUT_EACH, gt=0, le=600),
+    camera: Optional[str] = Query(None, max_length=128),
+):
+    """# A job cut against its stages, as an edit
+
+    A timeline to save as a project, or to render: for each stage of the job,
+    in order, up to `each` seconds of what a camera recorded in it, from the
+    stage's first recorded moment, as `video` clips naming the hub's recordings
+    with the point in each to start from and stop at. `camera` takes one
+    camera's recordings alone. Nothing is created or rendered here, and no
+    media is opened.
+
+    `stages` says how much of each stage is shown. `renderable` and `problems`
+    say what the timelapse's do (docs/workshop.md), and also whether the
+    renderer fetches the recordings' media type: otto takes video/mp4 alone
+    among videos, and the hub's recorder writes WebM where the browser can.
+    """
+    watcher, record = watched_job(job_id)
+    lined = timeline(record, watcher.things())
+    made = cut(record, lined['entries'], hub_recording, each, camera)
+    problems = []
+    if not made['edl']['clips']:
+        problems.append(
+            'no recording of the job was kept' + (f' from {camera}' if camera else '')
+        )
+    else:
+        try:
+            check_edl(Edl(**made['edl']), set())
+        except (RefusedEdl, MediaNameError) as exc:
+            problems.append(str(exc))
+        refused = sorted(kind for kind in made['types'] if kind not in FETCHED)
+        if refused:
+            clips = sum(made['types'][kind] for kind in refused)
+            videos = ', '.join(kind for kind in FETCHED if kind.startswith('video/'))
+            problems.append(
+                f"{clips} of the {len(made['edl']['clips'])} clips name recordings "
+                f"of {', '.join(refused)}, and the renderer fetches {videos} alone "
+                'among videos'
+            )
+    return {
+        **made,
+        'name': f'The {record.kind or "job"} of {record.part or record.id}, by stage',
         'job': lined['job'],
         'renderable': not problems,
         'problems': problems,

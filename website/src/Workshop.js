@@ -1,7 +1,7 @@
 import m from 'mithril'
 import './styles/workshop.scss'
 import { auth } from './Login'
-import { duration, layout, say, when } from './workshopStrip'
+import { camera, duration, layout, say, when } from './workshopStrip'
 
 /**
  * The workshop: the jobs alfred has watched, and one job's record.
@@ -9,7 +9,8 @@ import { duration, layout, say, when } from './workshopStrip'
  * The route `/workshop` (docs/workshop.md). A list of the jobs `GET /workshop`
  * says it knows, and for the one chosen its timeline as a strip -- the stages
  * along it, each picture where it falls, the stretches with no picture shown
- * as gaps -- with the report beside it. Everything is the server's: nothing
+ * as gaps, and each camera's recorded segments in a track of their own -- with
+ * the report beside it, its sentence first. Everything is the server's: nothing
  * here computes a stage, a position or a count (workshopStrip.js only sizes
  * them). The page reads and asks nothing of the workshop but those routes.
  */
@@ -74,9 +75,16 @@ const Status = {
         : s.reachable
         ? 'it answers. '
         : 'not read yet. ',
+      s.faults ? `alfred's watching has stopped: ${s.faults} cycle${s.faults === 1 ? '' : 's'} in a row ended in a fault (${s.last_error}). ` : '',
       s.following ? 'The stream is open. ' : '',
       `${s.pictures_known} pictures listed. `,
+      s.recordings_error
+        ? `The recordings did not read (${s.recordings_error}). `
+        : s.recordings_known === null || s.recordings_known === undefined
+        ? 'The hub keeps no recordings. '
+        : `${s.recordings_known} recorded segments listed. `,
       s.store_error ? `Not kept: ${s.store_error}. ` : '',
+      s.jobs_not_taken ? `${s.jobs_not_taken} job${s.jobs_not_taken === 1 ? '' : 's'} could not be taken. ` : '',
     ])
   },
 }
@@ -84,8 +92,15 @@ const Status = {
 const said = (state, id) => {
   const r = state.reports[id]
   if (!r) return ''
-  return r.state === 'refused' ? `refused (${r.status || '—'})` : r.state.replace('_', ' ')
+  const word = r.state === 'refused' ? `refused (${r.status || '—'})` : r.state.replace('_', ' ')
+  const again = n => (n ? `, said again ${n === 1 ? 'once' : `${n} times`}` : '')
+  // The report the hub holds, apart from a later try to say it again that did not land.
+  if (r.state !== 'posted' && r.held) return `posted${again(r.held.revisions)}; a try to say it again ${word}`
+  return `${word}${again(r.revisions)}`
 }
+
+/** Seconds as a person reads them, or a dash where they are not known. */
+const known = value => (value === null || value === undefined ? '—' : duration(value))
 
 const Jobs = {
   view: () => {
@@ -173,6 +188,35 @@ const Strip = {
           })
         ),
       ]),
+      l.recordings.length || l.unrecorded.length
+        ? [
+            m('.strip-label', `Recorded${l.cameras.length ? `: ${l.cameras.join(', ')}` : ''}`),
+            m('.strip-track.strip-recorded#workshop-recorded', [
+              l.unrecorded.map(gap =>
+                m('.strip-unrecorded', {
+                  style: { left: `${gap.left}%`, width: `${gap.width}%` },
+                  title: `no camera recorded ${duration(gap.seconds)}`,
+                  'data-gap': gap.seconds,
+                })
+              ),
+              l.recordings.map(segment =>
+                m('.strip-recording', {
+                  key: segment.path,
+                  class: `cam-${l.cameras.indexOf(camera(segment)) % 4}`,
+                  style: {
+                    left: `${segment.left}%`,
+                    width: `${segment.width}%`,
+                    top: `${segment.top}%`,
+                    height: `${segment.height}%`,
+                  },
+                  'data-camera': camera(segment),
+                  'data-stage': segment.stage || '',
+                  title: say(segment),
+                })
+              ),
+            ]),
+          ]
+        : null,
       m('.strip-scale', [m('span', '0'), m('span', duration(l.span))]),
       m(Outside, { title: 'Before the job', entries: l.before, id: 'workshop-before' }),
       m(Outside, { title: 'After the job', entries: l.after, id: 'workshop-after' }),
@@ -181,19 +225,70 @@ const Strip = {
         m('thead', m('tr', ['Picture', 'Place', 'At', 'Stage', 'Progress', 'Time rests on'].map(h => m('th', h)))),
         m(
           'tbody',
-          timeline.entries.map(e =>
-            m('tr.workshop-entry', { 'data-position': e.position }, [
-              m('td', e.name),
-              m('td', e.position),
-              m('td', when(e)),
-              m('td', e.stage || ''),
-              m('td', e.progress === null ? '' : `${Math.round(e.progress * 100)} %`),
-              m('td', e.time_basis || ''),
-            ])
-          )
+          timeline.entries
+            .filter(e => e.kind !== 'recording')
+            .map(e =>
+              m('tr.workshop-entry', { 'data-position': e.position }, [
+                m('td', e.name),
+                m('td', e.position),
+                m('td', when(e)),
+                m('td', e.stage || ''),
+                m('td', e.progress === null ? '' : `${Math.round(e.progress * 100)} %`),
+                m('td', e.time_basis || ''),
+              ])
+            )
         ),
       ]),
+      l.recordings.length
+        ? m('table#workshop-recordings', [
+            m('thead', m('tr', ['Segment', 'Camera', 'At', 'Length', 'Begun in'].map(h => m('th', h)))),
+            m(
+              'tbody',
+              l.recordings.map(e =>
+                m('tr.workshop-recording', { key: e.path, 'data-camera': camera(e) }, [
+                  m('td', e.name),
+                  m('td', camera(e)),
+                  m('td', when(e)),
+                  m('td', e.duration ? duration(e.duration) : 'no length'),
+                  m('td', e.stage || ''),
+                ])
+              )
+            ),
+          ])
+        : null,
     ])
+  },
+}
+
+const Recorded = {
+  view: ({ attrs: { report } }) => {
+    const r = report.recordings
+    if (!r && report.recordings_unread)
+      return m('p#workshop-recorded-summary', `The hub's recordings could not be read, so what they cover is not known (${report.recordings_unread}).`)
+    if (!r) return m('p#workshop-recorded-summary', 'The hub keeps no recordings, so what they cover is not known.')
+    if (!r.segments) return m('p#workshop-recorded-summary', 'No camera recorded the job.')
+    return [
+      m('p#workshop-recorded-summary', [
+        `Recorded: ${known(r.seconds)} of ${known(r.job_seconds)}, in ${r.segments} segment${r.segments === 1 ? '' : 's'}`,
+        r.unmeasured ? ` (${r.unmeasured} with no length)` : '',
+        '. ',
+        Object.entries(r.cameras)
+          .map(([name, s]) => `${name} ${duration(s)}`)
+          .join(', '),
+        '.',
+      ]),
+      r.unrecorded.length
+        ? m(
+            'ul#workshop-unrecorded',
+            r.unrecorded.map(g =>
+              m(
+                'li',
+                `${duration(g.seconds)} unrecorded, from ${duration((Date.parse(g.from) - Date.parse(report.job.started_at)) / 1000)} into the job`
+              )
+            )
+          )
+        : null,
+    ]
   },
 }
 
@@ -201,8 +296,10 @@ const Report = {
   view: ({ attrs: { report } }) =>
     m('aside#workshop-report', [
       m('h3', 'Report'),
+      // What alfred said to the hub of the job, in one sentence.
+      m('p#workshop-said', report.said),
       m('table#workshop-stages', [
-        m('thead', m('tr', ['Stage', 'Time', 'Pictures', 'Rests on'].map(h => m('th', h)))),
+        m('thead', m('tr', ['Stage', 'Time', 'Pictures', 'Recorded', 'Rests on'].map(h => m('th', h)))),
         m(
           'tbody',
           report.stages.map(s =>
@@ -210,11 +307,13 @@ const Report = {
               m('td', s.stage || 'not read'),
               m('td', duration(s.seconds)),
               m('td', String(s.pictures)),
+              m('td', known(s.recorded_seconds)),
               m('td', s.basis || ''),
             ])
           )
         ),
       ]),
+      m(Recorded, { report }),
       m('p#workshop-counts', [
         `Pictures: ${report.pictures.during} in the job, ${report.pictures.before} before, `,
         `${report.pictures.after} after, ${report.pictures.unknown} with no time`,
@@ -223,7 +322,7 @@ const Report = {
       ]),
       m(
         'p#workshop-basis',
-        `Their times: ${report.time_basis.captured} captured, ${report.time_basis.filed} filed, ${report.time_basis.file_modified} a library file's.`
+        `Their times: ${report.time_basis.captured} captured, ${report.time_basis.filed} filed, ${report.time_basis.file_modified} a library file's; ${report.time_basis.recorded || 0} recorded segments from their start.`
       ),
       m('h4', `Gaps with no picture (over ${duration(report.gap_seconds)})`),
       report.gaps.length
@@ -252,7 +351,7 @@ const Record = {
       m(
         'p.workshop-note',
         `${job.kind || 'job'} on ${job.machine || 'a machine'}, ${job.running ? 'running' : job.outcome}, ${duration(job.seconds)}. ${
-          job.watched ? '' : 'alfred was not reading it while it ran, so its stages are not known. '
+          job.watched || job.stages_known ? '' : 'alfred was not reading it while it ran, so its stages are not known. '
         }`
       ),
       m('.workshop-pair', [

@@ -130,6 +130,22 @@ class TestTheMerge:
         doc = merged(stored, watched(), {'state': 'failed', 'attempts': 1})
         assert doc['said']['state'] == 'posted'
 
+    def test_a_report_said_again_is_kept_over_the_one_it_follows(self):
+        first = {'state': 'posted', 'attempts': 1, 'segments': 3}
+        again = {'state': 'posted', 'attempts': 1, 'segments': 4, 'revisions': 1}
+        stored = {**watched().to_dict(), 'said': first}
+        assert merged(stored, watched(), again)['said'] == again
+        # An older one does not displace it.
+        stored = {**watched().to_dict(), 'said': again}
+        assert merged(stored, watched(), first)['said'] == again
+        # An attempt to say it again once more is kept, failed or not, so its tries
+        # are counted wherever they are made, and it is given up on.
+        failed = {'state': 'failed', 'attempts': 1, 'segments': 4, 'revisions': 2}
+        assert merged(stored, watched(), failed)['said'] == failed
+        tried = {**failed, 'attempts': 2}
+        stored = {**watched().to_dict(), 'said': tried}
+        assert merged(stored, watched(), failed)['said'] == tried
+
     def test_what_has_not_been_said_takes_what_is_said_now(self):
         doc = merged(
             watched().to_dict(), watched(), {'state': 'refused', 'status': 403}

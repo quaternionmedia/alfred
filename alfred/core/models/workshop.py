@@ -28,7 +28,7 @@ class StoredRead(BaseModel):
     at: datetime
     stage: Optional[str] = None
     progress: Optional[float] = None
-    source: Literal['reads', 'events'] = 'reads'
+    source: Literal['reads', 'events', 'hub'] = 'reads'
 
 
 class WorkshopRecord(Document):
