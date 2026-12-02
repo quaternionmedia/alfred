@@ -8,6 +8,13 @@ counts them: stages and their durations, pictures at each, the stretches with
 no picture, and what the recordings cover (`utils.workshop_record`). `GET
 /workshop/jobs/{id}/timelapse` and `.../cut` answer edits made of them.
 
+`GET /workshop/settings` says what alfred follows the hub with and where each
+came from; `PUT /workshop/settings`, `PUT` and `DELETE /workshop/token`, and
+`POST /workshop/start` and `/workshop/stop` drive it (`utils.workshop_settings`):
+an admin's, and refused to a browser page other than alfred's own
+(`origins.from_alfreds_own_page`), so the hub that started alfred drives it from
+its own server. docs/workshop.md#driving-it.
+
 All of it is computed on read from what the watcher holds
 (`utils.workshop_watch`): the reads of each job are kept in the database
 (`models.workshop`), and an answer is made from them, not stored. Visible to anyone signed in, as
@@ -17,17 +24,18 @@ alfred only reads the hub and says what it found; it sends no machine command.
 
 import os
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Depends, Query
 from otto.getdata import content_types as FETCHED
 from otto.models import Edl
 
 from alfred import config
 
 from ..errors import Code, Refusal
-from ..utils import workshop, workshop_watch
+from ..origins import from_alfreds_own_page
+from ..utils import workshop, workshop_settings, workshop_watch
 from ..utils.media import (
     LIBRARY_PREFIX,
     MediaNameError,
@@ -46,6 +54,7 @@ from ..utils.workshop_record import (
     timeline,
 )
 from .media import describe_library
+from .users import current_active_superuser
 
 workshopAPI = APIRouter()
 
@@ -98,9 +107,109 @@ def workshopState():
     the jobs it has told of -- running first, then the newest -- and for each
     finished job what alfred said back: `posted`, `refused` with the hub's
     status and reason, `failed`, or `gave_up`. Answers with `configured:
-    false` and the reason when no hub is set.
+    false` and the reason when no hub is set. `started` says whether the
+    watcher runs: `following` is false for the moment between two streams.
     """
-    return workshop_watch.current().state()
+    return workshop_watch.state()
+
+
+# The workshop's controls: an admin's, and no other site's page's.
+DRIVES = [Depends(current_active_superuser), Depends(from_alfreds_own_page)]
+
+
+def _settings_now() -> dict:
+    return workshop_settings.described(
+        workshop_settings.current(), workshop_watch.started()
+    )
+
+
+@workshopAPI.get('/workshop/settings')
+def workshopSettings():
+    """# What alfred follows the workshop with
+
+    The hub (`hub`), the seconds between its reads (`poll`) and whether alfred
+    follows it as it starts (`start`), each with where it came from in `from`:
+    `kept` (`PUT /workshop/settings`), `environment` (`ALFRED_WORKSHOP_URL`,
+    `ALFRED_WORKSHOP_POLL`, `ALFRED_WORKSHOP_START`) or `default`. The token
+    only as whether one is sent (`token.set`), where it came from (`kept`,
+    `environment` or null) and the hub a kept one is for. `problems`: each
+    setting that cannot be read, in a sentence. `listener.started`: whether the
+    watcher runs.
+    """
+    return _settings_now()
+
+
+def _keeping(do):
+    """Do `do`; a value it cannot keep is a 422 naming why; a watcher that runs
+    reads the hub as the settings now stand; answered with them."""
+    try:
+        do()
+    except ValueError as exc:
+        raise Refusal(Code.WORKSHOP_SETTING_REFUSED, str(exc)) from None
+    workshop_watch.retune()
+    return _settings_now()
+
+
+@workshopAPI.put('/workshop/settings', dependencies=DRIVES)
+def workshopKeep(changes: Any = Body(None)):
+    """# Keep what alfred follows the workshop with
+
+    Any of `hub` (`http(s)://host[:port]`), `poll` (whole seconds, 1 to 60) and
+    `start` (true or false); `null` takes a choice back to the environment's or
+    the default. 422 naming each value that cannot be kept, and nothing is kept
+    then. A watcher that runs reads the hub as they now stand at once. Answers
+    as `GET /workshop/settings`.
+    """
+    return _keeping(lambda: workshop_settings.keep(changes))
+
+
+@workshopAPI.put('/workshop/token', dependencies=DRIVES)
+def workshopToken(body: Any = Body(None)):
+    """# Keep the token the hub gave alfred
+
+    `{"token": ...}`, kept readable by this account alone, for the hub as the
+    settings now stand: sent to it and to no other. Never answered back. 422
+    for no hub to keep it for, or a value that is not a token. Answers as
+    `GET /workshop/settings`.
+    """
+    token = body.get('token') if isinstance(body, dict) else None
+    return _keeping(lambda: workshop_settings.keep_token(token))
+
+
+@workshopAPI.delete('/workshop/token', dependencies=DRIVES)
+def workshopForgetToken():
+    """# Forget the kept token
+
+    The environment's (`ALFRED_WORKSHOP_TOKEN`), if any, is sent again. Answers
+    as `GET /workshop/settings`.
+    """
+    return _keeping(workshop_settings.forget_token)
+
+
+@workshopAPI.post('/workshop/start', dependencies=DRIVES)
+def workshopStart():
+    """# Follow the hub
+
+    Start the watcher on the settings as they stand; one already started is
+    left as it is. 503 (`workshop_missing`) where no hub is set. Answers as
+    `GET /workshop`.
+    """
+    reason = workshop.problem()
+    if reason:
+        raise Refusal(Code.WORKSHOP_MISSING, reason)
+    workshop_watch.start()
+    return workshop_watch.state()
+
+
+@workshopAPI.post('/workshop/stop', dependencies=DRIVES)
+def workshopStop():
+    """# Stop following the hub
+
+    The stream is let go of at the hub's next word, and nothing more is said to
+    it until the watcher is started again. Answers as `GET /workshop`.
+    """
+    workshop_watch.stop()
+    return workshop_watch.state()
 
 
 @workshopAPI.get(

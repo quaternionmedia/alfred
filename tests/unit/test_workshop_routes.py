@@ -1,4 +1,5 @@
-"""The workshop's routes: the watcher's state, a job's timeline and its report.
+"""The workshop's routes: the watcher's state, a job's timeline and its report,
+and the controls that drive the watcher (test_workshop_settings.py has those).
 
 The app is served as a signed-in user with no database, and the watcher is one
 this test fills from the recorded job (`workshop_world`), so no hub, network,
@@ -17,9 +18,10 @@ from fastapi.testclient import TestClient
 
 from alfred import config
 from alfred.core.errors import Code
+from alfred.core.origins import from_alfreds_own_page
 from alfred.core.routes import workshop as workshop_routes
 from alfred.core.routes.media import MediaItem
-from alfred.core.routes.users import current_active_user
+from alfred.core.routes.users import current_active_superuser, current_active_user
 from alfred.core.utils import workshop, workshop_watch
 from alfred.core.utils.workshop_record import parse_time
 from alfred.core.utils.workshop_watch import Watcher
@@ -37,13 +39,23 @@ from tests.unit.workshop_world import (
 
 URL = 'http://127.0.0.1:6283'
 
+# What drives the watcher: everything else under /workshop reads.
+CONTROLS = {
+    ('PUT', '/workshop/settings'),
+    ('PUT', '/workshop/token'),
+    ('DELETE', '/workshop/token'),
+    ('POST', '/workshop/start'),
+    ('POST', '/workshop/stop'),
+}
+
 INVENTORY = {
     ('GET', '/workshop'),
+    ('GET', '/workshop/settings'),
     ('GET', '/workshop/jobs/{job_id}/timeline'),
     ('GET', '/workshop/jobs/{job_id}/report'),
     ('GET', '/workshop/jobs/{job_id}/timelapse'),
     ('GET', '/workshop/jobs/{job_id}/cut'),
-}
+} | CONTROLS
 
 
 @pytest.fixture
@@ -69,6 +81,22 @@ def client():
         app.dependency_overrides.pop(dependency, None)
 
 
+def route_of(method, path):
+    [route] = [
+        r
+        for r in app.routes
+        if getattr(r, 'path', '') == path and method in getattr(r, 'methods', ())
+    ]
+    return route
+
+
+def depends_on(route, dependency):
+    return any(
+        isinstance(d, params.Depends) and d.dependency is dependency
+        for d in route.dependencies
+    )
+
+
 def mounted():
     return {
         (method, route.path)
@@ -83,17 +111,19 @@ class TestTheRoutes:
     def test_the_inventory_is_exactly_what_is_mounted(self):
         assert mounted() == INVENTORY
 
-    def test_nothing_under_workshop_changes_anything(self):
-        """alfred watches: every route there reads."""
-        assert {method for method, _ in mounted()} == {'GET'}
+    def test_what_changes_anything_is_the_controls_alone(self):
+        """alfred watches: every other route there reads."""
+        assert {(m, p) for m, p in mounted() if m != 'GET'} == CONTROLS
 
     @pytest.mark.parametrize('method,path', sorted(INVENTORY))
     def test_each_is_behind_a_session(self, method, path):
-        [route] = [r for r in app.routes if getattr(r, 'path', '') == path]
-        assert any(
-            isinstance(d, params.Depends) and d.dependency is current_active_user
-            for d in route.dependencies
-        )
+        assert depends_on(route_of(method, path), current_active_user)
+
+    @pytest.mark.parametrize('method,path', sorted(CONTROLS))
+    def test_each_control_is_an_admin_s_and_no_other_page_s(self, method, path):
+        route = route_of(method, path)
+        assert depends_on(route, current_active_superuser)
+        assert depends_on(route, from_alfreds_own_page)
 
     def test_without_a_session_there_is_nothing(self, monkeypatch):
         overridden = anonymous(app)
@@ -106,8 +136,7 @@ class TestTheRoutes:
 
     @pytest.mark.parametrize('method,path', sorted(INVENTORY))
     def test_no_handler_blocks_the_event_loop(self, method, path):
-        [route] = [r for r in app.routes if getattr(r, 'path', '') == path]
-        assert not inspect.iscoroutinefunction(route.endpoint)
+        assert not inspect.iscoroutinefunction(route_of(method, path).endpoint)
 
 
 class TestTheState:

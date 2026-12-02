@@ -199,6 +199,7 @@ module.exports = {
         "state": "posted"
       }
     },
+    "started": false,
     "store_error": null,
     "stored": false,
     "unreadable_events": 0

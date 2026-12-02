@@ -52,6 +52,9 @@ class Code(StrEnum):
     AUDIO_ENGINE_FAILED = 'audio_engine_failed'
     # The workshop: apothecary's hub, watched (`GET /workshop*`).
     WORKSHOP_MISSING = 'workshop_missing'
+    WORKSHOP_SETTING_REFUSED = 'workshop_setting_refused'
+    PAGE_REFUSED = 'page_refused'
+    JSON_REQUIRED = 'json_required'
     # Previews.
     PREVIEWS_BUSY = 'previews_busy'
     # Mail to support: issue reports and invoices.
@@ -92,6 +95,11 @@ REFUSALS: Mapping[Code, Meaning] = {
     Code.AUDIO_ENGINE_REFUSED: Meaning(422, 'the audio engine would not take it'),
     Code.AUDIO_ENGINE_FAILED: Meaning(502, 'the audio engine failed'),
     Code.WORKSHOP_MISSING: Meaning(503, 'no workshop hub alfred can ask'),
+    Code.WORKSHOP_SETTING_REFUSED: Meaning(
+        422, 'a workshop setting alfred cannot keep'
+    ),
+    Code.PAGE_REFUSED: Meaning(403, 'a page alfred takes no workshop change from'),
+    Code.JSON_REQUIRED: Meaning(415, 'a workshop control sent as other than JSON'),
     Code.PREVIEWS_BUSY: Meaning(503, 'no preview slot came free in time'),
     Code.MAIL_NOT_CONFIGURED: Meaning(503, 'no mail is set up on this server'),
     Code.MAIL_NOT_QUEUED: Meaning(503, 'the broker would not take the mail'),

@@ -6,8 +6,9 @@ poll. alfred watches them, lines the pictures up against a job's stages, and
 says what it found back. It drives nothing: no machine command is sent, ever.
 
 This module is the one place that knows how the hub is reached, and it is
-optional as the audio engine is: with `ALFRED_WORKSHOP_URL` unset there is
-nothing to ask, and `problem()` says so. It sends exactly two kinds of request,
+optional as the audio engine is: with no hub set (`workshop_settings`: kept with
+`PUT /workshop/settings`, else `ALFRED_WORKSHOP_URL`) there is nothing to ask,
+and `problem()` says so. It sends exactly two kinds of request,
 and refuses any other before it leaves the process (`allowed`):
 
 - `GET /surfaces`, `GET /surfaces/<name>` and the event stream
@@ -37,6 +38,7 @@ from typing import Any, Iterable, Iterator, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 from alfred import config
+from alfred.core.utils import workshop_settings
 
 # The name the hub's member table knows alfred by.
 MEMBER = 'alfred'
@@ -224,7 +226,13 @@ def interpret(frame: Frame):
 
 
 def hub_url() -> Optional[str]:
-    return config.WORKSHOP_URL
+    """The hub as the settings stand: kept, else the environment's."""
+    return workshop_settings.current().hub
+
+
+def _token() -> Optional[str]:
+    """The token sent to the hub as the settings stand, or None."""
+    return workshop_settings.current().token
 
 
 def describe(url=None) -> Optional[str]:
@@ -248,8 +256,9 @@ def problem() -> Optional[str]:
     url = hub_url()
     if not url:
         return (
-            'No workshop is configured: set ALFRED_WORKSHOP_URL to the address of '
-            "apothecary's hub, such as http://127.0.0.1:6283 (docs/workshop.md)."
+            'No workshop is configured: keep the address of apothecary\'s hub '
+            '(PUT /workshop/settings) or set ALFRED_WORKSHOP_URL to it, such as '
+            'http://127.0.0.1:6283 (docs/workshop.md).'
         )
     parts = urlsplit(url)
     if parts.scheme not in ('http', 'https') or not parts.hostname:
@@ -305,8 +314,7 @@ def transport():
 
 
 def _line(text) -> str:
-    token = config.WORKSHOP_TOKEN
-    if token:
+    for token in {_token(), config.WORKSHOP_TOKEN} - {None, ''}:
         text = str(text).replace(token, '…')
     lines = str(text).strip().splitlines()
     line = lines[0].strip() if lines else ''
@@ -433,7 +441,8 @@ def observe(*, at: str, key: str, body: dict) -> dict:
     body or frame), with its reason; `ValueError` for a body over its limit."""
     if len(json.dumps(body).encode('utf-8')) > BODY_MOST:
         raise ValueError(f'an observation body is at most {BODY_MOST} bytes')
-    token = config.WORKSHOP_TOKEN
+    chosen = workshop_settings.current()
+    token = chosen.token
     status, answer = _call(
         'POST',
         OBSERVE_PATH,
@@ -452,11 +461,17 @@ def observe(*, at: str, key: str, body: dict) -> dict:
     if status == 401:
         raise WorkshopRefused(
             _line(
-                'the hub wants a token for alfred: set ALFRED_WORKSHOP_TOKEN to '
-                f"the secret in the hub's member table ({_detail(answer)})"
+                'the hub wants a token for alfred: it hands one over with '
+                'PUT /workshop/token, or set ALFRED_WORKSHOP_TOKEN to the secret in '
+                f"the hub's member table ({_detail(answer)})"
                 if not token
-                else "the hub did not accept alfred's ALFRED_WORKSHOP_TOKEN "
-                f'({_detail(answer)})'
+                else "the hub did not accept alfred's "
+                + (
+                    'kept token'
+                    if chosen.came_from.get('token') == 'kept'
+                    else 'ALFRED_WORKSHOP_TOKEN'
+                )
+                + f' ({_detail(answer)})'
             ),
             status,
         )

@@ -61,6 +61,14 @@ WITHHELD = {
     ),
     ('production', 'renderer', 'ALFRED_TOUR_WORDS'): 'as for the api',
     ('production', 'renderer', 'ALFRED_SECRET_KEY'): 'the worker signs nothing',
+    ('development', 'api', 'ALFRED_ENV_FILE'): (
+        "a launcher's that may hold no secret, as the workshop hub's table; a "
+        'stack hands its services their env files itself, and a path on the host '
+        'names nothing in the container'
+    ),
+    ('development', 'renderer', 'ALFRED_ENV_FILE'): 'as for the api',
+    ('production', 'api', 'ALFRED_ENV_FILE'): 'as for a dev stack',
+    ('production', 'renderer', 'ALFRED_ENV_FILE'): 'as for the api',
 }
 
 # Where a stack gives a setting a value of its own rather than the shell's.

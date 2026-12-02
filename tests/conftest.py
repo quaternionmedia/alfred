@@ -36,10 +36,30 @@ if environ.get('DB_URL'):
     )
     environ['DB_NAME'] = f"{_base}_test_{environ.get('PYTEST_XDIST_WORKER', 'main')}"
 
+import itertools  # noqa: E402
 import shutil  # noqa: E402
 
 import pytest  # noqa: E402
 from otto.models import Clip, Edl, TemplateData  # noqa: E402
+
+# --- what alfred keeps for itself ---------------------------------------------
+#
+# The workshop's kept settings and token are files in ALFRED_STATE_DIR, read on
+# every request made of the hub. Each test has a folder of its own, made only
+# where something is kept, so none reads what another kept, or what this
+# machine's alfred keeps in ~/.local/state/alfred.
+
+_state_folders = itertools.count()
+
+
+@pytest.fixture(autouse=True)
+def _a_state_folder_of_its_own(monkeypatch, tmp_path_factory):
+    from alfred import config
+
+    folder = tmp_path_factory.getbasetemp() / 'alfred-state' / str(next(_state_folders))
+    monkeypatch.setattr(config, 'STATE_DIR', str(folder))
+    return folder
+
 
 # --- environment markers --------------------------------------------------
 #

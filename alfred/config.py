@@ -1,8 +1,77 @@
+import os
+import re
+import stat
 import sys
 from os import environ
-from os.path import join
+from os.path import expanduser, join
 from tempfile import gettempdir
 from urllib.parse import urlsplit
+
+# A file of settings, `NAME=value` a line, read before any other setting: what a
+# launcher that may hold no secret (the workshop hub's table) points alfred at for
+# ALFRED_SECRET_KEY and the database. A setting in the environment wins over the
+# file's. See docs/configuration.md#a-file-of-settings.
+ENV_FILE_SETTING = 'ALFRED_ENV_FILE'
+_ENV_LINE = re.compile(r'(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)')
+
+
+def read_env_file(path):
+    """The settings in `path`, `{name: value}`: one `NAME=value` a line, `export`
+    allowed before it, blank lines and lines starting `#` or `;` passed over, and a
+    value in matching quotes taken without them. Nothing is expanded.
+
+    RuntimeError, naming the file and the line but never what it holds, for a file
+    that cannot be read, that others than its owner can read, or a line that is no
+    setting: a launcher that named a file meant alfred to have what is in it.
+    """
+    try:
+        if os.name == 'posix' and os.stat(path).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise RuntimeError(
+                f'{ENV_FILE_SETTING} names {path}, which others than its owner can '
+                f'read or write: it holds secrets, so `chmod 600 {path}`.'
+            )
+        with open(path, encoding='utf-8') as file:
+            text = file.read()
+    except OSError as exc:
+        raise RuntimeError(
+            f'{ENV_FILE_SETTING} names {path}, which cannot be read: '
+            f'{exc.strerror or type(exc).__name__}.'
+        ) from None
+    except UnicodeDecodeError:
+        raise RuntimeError(
+            f'{ENV_FILE_SETTING} names {path}, which is not UTF-8 text.'
+        ) from None
+    values = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line or line[0] in '#;':
+            continue
+        found = _ENV_LINE.fullmatch(line)
+        if found is None:
+            raise RuntimeError(
+                f'{ENV_FILE_SETTING} names {path}, whose line {number} is not '
+                'NAME=value.'
+            )
+        name, value = found[1], found[2].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+            value = value[1:-1]
+        values[name] = value
+    return values
+
+
+def load_env_file(env):
+    """Take the settings of the file `env[ALFRED_ENV_FILE]` names into `env`, each
+    where `env` does not already set it. The file's path, or None where none is
+    named."""
+    path = (env.get('ALFRED_ENV_FILE') or '').strip()
+    if not path:
+        return None
+    for name, value in read_env_file(path).items():
+        env.setdefault(name, value)
+    return path
+
+
+ENV_FILE = load_env_file(environ)
 
 PRODUCTION = environ.get('ALFRED_PRODUCTION')
 
@@ -305,7 +374,28 @@ WORKSHOP_TIMEOUT = resolve_seconds(environ, 'ALFRED_WORKSHOP_TIMEOUT', 10)
 
 # Seconds between the watcher's reads of the hub's jobs: a stage is known to
 # no finer than this, as a job's change stream says only that it began and ended.
-WORKSHOP_POLL = resolve_seconds(environ, 'ALFRED_WORKSHOP_POLL', 10)
+# None where unset: WORKSHOP_POLL_DEFAULT then, unless one was kept.
+WORKSHOP_POLL_DEFAULT = 10
+WORKSHOP_POLL = (
+    resolve_seconds(environ, 'ALFRED_WORKSHOP_POLL', WORKSHOP_POLL_DEFAULT)
+    if _given(environ.get('ALFRED_WORKSHOP_POLL'))
+    else None
+)
+
+# Whether the watcher follows the hub as alfred starts: read as `_truthy`, and
+# None where unset, which follows it wherever a hub is named.
+WORKSHOP_START = (
+    _truthy(environ.get('ALFRED_WORKSHOP_START'))
+    if _given(environ.get('ALFRED_WORKSHOP_START'))
+    else None
+)
+
+# What alfred keeps for itself across restarts, outside the library: the
+# workshop's settings and its token, as `PUT /workshop/settings` and
+# `PUT /workshop/token` keep them (utils.workshop_settings).
+STATE_DIR = resolve_text(
+    environ, 'ALFRED_STATE_DIR', join(expanduser('~'), '.local', 'state', 'alfred')
+)
 
 DB_URL = environ.get('DB_URL')
 DB_NAME = environ.get('DB_NAME', 'db')

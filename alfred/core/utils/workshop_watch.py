@@ -7,10 +7,14 @@ cycle, so a restart keeps the stages alfred saw and every api process holds the
 same ones. The pictures are the hub's, listed again at each cycle, and kept
 nowhere.
 
-Its loop (`run`, on a daemon thread the api starts when a hub is configured):
-read the jobs and the pictures; follow the hub's stream for `WORKSHOP_POLL`
+Its loop (`run`, on a daemon thread the api starts where a hub is set and the
+settings say to follow it as alfred starts, or `POST /workshop/start` starts):
+read the jobs and the pictures; follow the hub's stream for the settings' `poll`
 seconds, taking each change as it comes; say what the record of each job that
-has ended shows, once; again. Each read of a running job is a sample of its
+has ended shows, once; again. Settings kept while it runs wake it (`retune`): a
+pause before the next try ends at once, and a stream ends at the hub's next word
+(its heartbeat comes every 15 s, if nothing else does), so the next cycle reads
+the hub as the settings now stand. Each read of a running job is a sample of its
 stage (`workshop_record`). A hub that does not answer is waited for with a
 growing pause and noted in the state, not raised.
 
@@ -30,9 +34,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from alfred import config
-
-from . import workshop
+from . import workshop, workshop_settings
 from .workshop_record import (
     JobRecord,
     fit,
@@ -98,6 +100,9 @@ class Watcher:
         self.last_read_at: Optional[datetime] = None
         self.last_event_at: Optional[datetime] = None
         self.following = False
+        # Set when the settings change, or the watching is stopped: the stream
+        # being followed is let go of at its next word, and a pause ends.
+        self.wake = threading.Event()
         self.missed = 0
         self.unreadable = 0
         self.stale = False
@@ -482,7 +487,11 @@ class Watcher:
         # read again next cycle, as they stood when last read until then.
         names = ('jobs', 'pictures') + (() if recordings is None else ('recordings',))
         try:
-            for event in workshop.follow(names, config.WORKSHOP_POLL):
+            for event in workshop.follow(names, workshop_settings.current().poll):
+                # Settings changed, or the watching stopped: what this stream says
+                # is read again from the hub as they now stand, so none is lost.
+                if self.wake.is_set():
+                    break
                 self.apply(event)
         finally:
             with self.lock:
@@ -503,6 +512,12 @@ class Watcher:
         except Exception as exc:  # noqa: BLE001
             self.broke(exc)
         while not stop.is_set():
+            # A wake from before this turn is answered by it: it reads the hub as
+            # the settings now stand. Looked at again after, so a stop that came
+            # between is not cleared away.
+            self.wake.clear()
+            if stop.is_set():
+                break
             try:
                 self.cycle()
                 failures = 0
@@ -517,7 +532,7 @@ class Watcher:
             except Exception as exc:  # noqa: BLE001 - see broke()
                 self.broke(exc)
             failures += 1
-            stop.wait(min(PAUSE_MOST, config.WORKSHOP_POLL * 2**failures))
+            stop.wait(min(PAUSE_MOST, workshop_settings.current().poll * 2**failures))
 
     def note(self, exc: Exception) -> None:
         with self.lock:
@@ -558,7 +573,7 @@ class Watcher:
                 'last_event_at': (
                     self.last_event_at.isoformat() if self.last_event_at else None
                 ),
-                'poll_seconds': config.WORKSHOP_POLL,
+                'poll_seconds': workshop_settings.current().poll,
                 'missed_events': self.missed,
                 'unreadable_events': self.unreadable,
                 'jobs_not_taken': len(self.not_taken),
@@ -598,20 +613,55 @@ class Watcher:
 
 _watcher = Watcher()
 _thread: Optional[threading.Thread] = None
-_stop = threading.Event()
+
+
+class Stop:
+    """What the api's watcher runs until: set by `stop()`. A wait on it ends early
+    when the watcher is woken (`Watcher.wake`), as `stop()` and `retune()` do, so
+    the next try reads the hub as the settings now stand."""
+
+    def __init__(self):
+        self.stopped = threading.Event()
+
+    def is_set(self) -> bool:
+        return self.stopped.is_set()
+
+    def set(self) -> None:
+        self.stopped.set()
+        _watcher.wake.set()
+
+    def wait(self, seconds: float) -> bool:
+        _watcher.wake.wait(seconds)
+        return self.stopped.is_set()
+
+
+_stop = Stop()
+# How long `start` waits for a watcher that is stopping to let go of its stream.
+LET_GO_SECONDS = 20
 
 
 def current() -> Watcher:
     return _watcher
 
 
+def started() -> bool:
+    """Whether the watcher runs and has not been told to stop."""
+    return bool(_thread and _thread.is_alive() and not _stop.is_set())
+
+
 def start() -> bool:
-    """Start watching, on a daemon thread, when a hub is configured. False
-    when there is none or one is already being watched."""
+    """Start watching, on a daemon thread, where a hub is set. False where none is,
+    or one is already watched. A watcher still letting go of its stream after
+    `stop()` is waited for first, for at most `LET_GO_SECONDS`."""
     global _thread
-    if workshop.problem() or (_thread and _thread.is_alive()):
+    if workshop.problem() or started():
         return False
-    _stop.clear()
+    if _thread and _thread.is_alive():
+        _thread.join(LET_GO_SECONDS)
+        if _thread.is_alive():
+            return False
+    _stop.stopped.clear()
+    _watcher.wake.clear()
     if _watcher.store is None:
         _watcher.store = RecordStore()
     _thread = threading.Thread(
@@ -621,5 +671,25 @@ def start() -> bool:
     return True
 
 
+def start_if_asked() -> bool:
+    """Start watching as alfred starts, where the settings say to (`start`)."""
+    return workshop_settings.current().start and start()
+
+
 def stop() -> None:
+    """Stop watching: the stream is let go of at the hub's next word, and the
+    state says it is not followed from now."""
     _stop.set()
+    with _watcher.lock:
+        _watcher.following = False
+
+
+def retune() -> None:
+    """The settings changed: a watcher that runs reads the hub as they now stand,
+    from the end of its pause or the stream's next word."""
+    _watcher.wake.set()
+
+
+def state() -> Dict[str, Any]:
+    """The watcher's state, and whether it is started."""
+    return {**_watcher.state(), 'started': started()}
