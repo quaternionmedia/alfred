@@ -18,6 +18,7 @@ from alfred.config import (
 )
 from alfred.core import errors
 from alfred.core.models.users import UserRead, UserUpdate
+from alfred.core.models.workshop import WorkshopRecord
 from alfred.core.responses import MediaAwareGZipMiddleware
 from alfred.core.routes import (
     ProjectAPI,
@@ -38,13 +39,14 @@ from alfred.core.routes import (
     tourAPI,
     videoAPI,
     videoFileAPI,
+    workshopAPI,
 )
 from alfred.core.routes.users import (
     current_active_superuser,
     current_active_user,
     fastapi_users,
 )
-from alfred.core.utils import get_db
+from alfred.core.utils import get_db, workshop_watch
 from alfred.core.utils.bucket import INVALID_ID
 from alfred.core.utils.db import User
 from alfred.core.utils.passwords import STARTUP_LINE as PASSWORD_HASHING
@@ -236,6 +238,11 @@ app.include_router(
 app.include_router(
     audioAPI, dependencies=[Depends(current_active_user)], tags=['media']
 )
+# What alfred has watched of apothecary's printer and router, lined up with the
+# pictures taken around each job (docs/workshop.md); seen by anyone signed in.
+app.include_router(
+    workshopAPI, dependencies=[Depends(current_active_user)], tags=['workshop']
+)
 app.include_router(
     previewAPI,
     prefix='/preview',
@@ -278,8 +285,16 @@ async def on_startup():
             projects.schema,
             projects.create_schema,
             projects.update_schema,
+            WorkshopRecord,
         ],
     )
+    # Watching starts only where ALFRED_WORKSHOP_URL names a hub.
+    workshop_watch.start()
+
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    workshop_watch.stop()
 
 
 if __name__ == '__main__':

@@ -27,6 +27,11 @@ x-alfred-settings: &alfred-settings
   # See docs/configuration.md#docker-hosts-and-joe.
   ALFRED_AUDIO_ENGINE_URL:
   ALFRED_AUDIO_ENGINE_TIMEOUT:
+  # apothecary's hub, for alfred to watch a job; docs/workshop.md.
+  ALFRED_WORKSHOP_URL:
+  ALFRED_WORKSHOP_TOKEN:
+  ALFRED_WORKSHOP_TIMEOUT:
+  ALFRED_WORKSHOP_POLL:
 
 # One per field of vox's EngineContract, in its order. Compose takes names,
 # not patterns; test_stack_settings.py holds the list to the contract.

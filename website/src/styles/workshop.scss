@@ -1,0 +1,116 @@
+//------------------ THE WORKSHOP ----------------------------------//
+// The jobs alfred watches and one job's strip (src/Workshop.js). Colours are the
+// page's own variables; nothing is loaded from elsewhere.
+
+#workshop {
+  padding: 1em;
+
+  .workshop-note {
+    color: var(--grey6);
+    margin: 0.5em 0;
+  }
+
+  .workshop-open {
+    background: none;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+  }
+
+  .workshop-job.chosen {
+    outline: 2px solid var(--purp1);
+  }
+
+  .workshop-pair {
+    display: grid;
+    gap: 1em;
+    grid-template-columns: minmax(0, 2fr) minmax(16em, 1fr);
+
+    @media (max-width: 900px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .strip-label {
+    color: var(--grey6);
+    font-size: 0.85em;
+    margin-top: 0.75em;
+  }
+
+  .strip-stages,
+  .strip-track {
+    background: var(--grey2);
+    border-radius: 0.3em;
+    height: 2.2em;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .strip-stage {
+    background: var(--purp1);
+    border-right: 1px solid var(--grey1);
+    box-sizing: border-box;
+    color: var(--grey7);
+    font-size: 0.8em;
+    height: 100%;
+    line-height: 2.75;
+    overflow: hidden;
+    padding: 0 0.3em;
+    position: absolute;
+    white-space: nowrap;
+  }
+
+  // A stage the hub said is solid; one alfred read is lighter; time nobody read is hatched.
+  .strip-stage.basis-reads {
+    opacity: 0.75;
+  }
+
+  .strip-stage.unread {
+    background: repeating-linear-gradient(45deg, var(--grey3), var(--grey3) 4px, var(--grey2) 4px, var(--grey2) 8px);
+    color: var(--grey6);
+  }
+
+  .strip-gap {
+    background: repeating-linear-gradient(45deg, transparent, transparent 4px, var(--grey3) 4px, var(--grey3) 8px);
+    border-left: 1px dashed var(--grey6);
+    border-right: 1px dashed var(--grey6);
+    bottom: 0;
+    box-sizing: border-box;
+    position: absolute;
+    top: 0;
+  }
+
+  .strip-mark {
+    background: var(--grey7);
+    border-radius: 0.2em;
+    bottom: 0.3em;
+    position: absolute;
+    top: 0.3em;
+    width: 3px;
+  }
+
+  .strip-scale {
+    color: var(--grey6);
+    display: flex;
+    font-size: 0.8em;
+    justify-content: space-between;
+  }
+
+  .workshop-outside ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  #workshop-entries {
+    font-size: 0.85em;
+    margin-top: 1em;
+  }
+
+  #workshop-report table {
+    font-size: 0.9em;
+  }
+}

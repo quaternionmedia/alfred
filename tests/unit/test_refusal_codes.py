@@ -25,7 +25,13 @@ from alfred.core.models.render import Render
 from alfred.core.routes import captions as caption_routes
 from alfred.core.routes import render as render_routes
 from alfred.core.routes.templates import TEMPLATE_NAMES
-from alfred.core.utils import audio_engine, bucket, concurrency, support_mail
+from alfred.core.utils import (
+    audio_engine,
+    bucket,
+    concurrency,
+    support_mail,
+    workshop,
+)
 from alfred.core.utils.captions import MAX_CAPTIONS, CaptionFormatError, parse
 from alfred.core.utils.concurrency import RETRY_AFTER
 from alfred.core.utils.encoding import QUALITIES
@@ -57,6 +63,7 @@ COVERED = [
     'alfred/core/routes/issue.py',
     'alfred/core/routes/project.py',
     'alfred/core/routes/render.py',
+    'alfred/core/routes/workshop.py',
     'alfred/core/utils/bucket.py',
     'alfred/core/utils/concurrency.py',
     'alfred/core/utils/support_mail.py',
@@ -445,6 +452,14 @@ def audio_engine_failed(world):
     return world.sound_of('talk.wav'), why
 
 
+def workshop_missing(world):
+    world.monkeypatch.setattr(config, 'WORKSHOP_URL', None)
+    return (
+        world.client.get('/workshop/jobs/a-job/report'),
+        workshop.problem(),
+    )
+
+
 def previews_busy(world):
     """Every slot taken -- the one there is, by the test -- so the preview
     waits its turn, which does not come, and is turned away."""
@@ -500,6 +515,7 @@ REQUESTS = {
     Code.MEDIA_SILENT: media_silent,
     Code.AUDIO_ENGINE_REFUSED: audio_engine_refused,
     Code.AUDIO_ENGINE_FAILED: audio_engine_failed,
+    Code.WORKSHOP_MISSING: workshop_missing,
     Code.PREVIEWS_BUSY: previews_busy,
     Code.MAIL_NOT_CONFIGURED: mail_not_configured,
     Code.MAIL_NOT_QUEUED: mail_not_queued,

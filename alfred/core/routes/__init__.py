@@ -13,6 +13,7 @@ from .render import RenderAPI, renderFileAPI
 from .templates import templateAPI
 from .tour import tourAPI
 from .video import videoAPI, videoFileAPI
+from .workshop import workshopAPI
 
 __all__ = [
     adminAPI,
@@ -33,4 +34,5 @@ __all__ = [
     templateAPI,
     tourAPI,
     demoAPI,
+    workshopAPI,
 ]

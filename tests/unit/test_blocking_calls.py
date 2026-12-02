@@ -78,6 +78,8 @@ BLOCKING = {
     'smtplib.SMTP': 'talks to a mail server',
     'google.cloud.storage.Client': 'talks to Google Cloud Storage',
     'alfred.core.utils.audio_engine._call': 'asks the audio engine, over HTTP',
+    'alfred.core.utils.workshop._call': "asks apothecary's hub, over HTTP",
+    'alfred.core.utils.workshop._stream': "reads apothecary's event stream, over HTTP",
     # The broker, through Celery's control API.
     'alfred.core.utils.tasks.worker_count': 'pings the render workers',
     'alfred.core.utils.tasks.pending_count': 'asks the broker',
@@ -326,6 +328,9 @@ class TestTheApi:
             'alfred.core.utils.email.sendMail',
             'alfred.core.utils.media.library_files',
             'alfred.core.utils.audio_engine.analyze',
+            'alfred.core.utils.workshop.read_jobs',
+            'alfred.core.utils.workshop.follow',
+            'alfred.core.utils.workshop.observe',
             'alfred.core.utils.bucket.signed_url',
         }
         assert helpers <= set(api.blocking)

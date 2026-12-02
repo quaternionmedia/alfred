@@ -105,11 +105,37 @@ def _has_db():
     return bool(environ.get('DB_URL'))
 
 
+def apothecary_python():
+    """The Python of the apothecary checkout `ALFRED_FAMILY_APOTHECARY` names
+    (the variable `./al family` reads for a sibling checkout), or None: no
+    checkout named, or one with no `.venv` of its own. Nothing is installed
+    into it and nothing is written to it."""
+    named = environ.get('ALFRED_FAMILY_APOTHECARY', '').strip()
+    if not named:
+        return None
+    from pathlib import Path
+
+    for candidate in ('bin/python', 'Scripts/python.exe'):
+        path = Path(named).expanduser() / '.venv' / candidate
+        if path.is_file():
+            return path
+    return None
+
+
+def _has_apothecary():
+    return apothecary_python() is not None
+
+
 _EXTERNAL_TOOLS = {
     'needs_docker': (_has_docker, 'no docker binary available'),
     'needs_ffmpeg': (_has_ffmpeg, 'no ffmpeg available to moviepy'),
     'needs_imagemagick': (_has_imagemagick, 'ImageMagick cannot render text here'),
     'needs_db': (_has_db, 'DB_URL is not set, so there is no MongoDB to test against'),
+    'needs_apothecary': (
+        _has_apothecary,
+        'ALFRED_FAMILY_APOTHECARY names no apothecary checkout with a .venv, '
+        'so there is no simulated server to watch (docs/workshop.md)',
+    ),
 }
 
 
