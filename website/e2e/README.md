@@ -109,7 +109,7 @@ data.
 The three image breaks found when this suite replaced Cypress (`FROM python`
 reaching 3.14, the ImageMagick 6 policy path on an ImageMagick 7 base, and
 `parcel` drifting with no lockfile) are fixed; Phase 0 in
-[tests/README.md](../../tests/README.md) says how. The run installs its npm
+[the backend test plan](../../governance/qm/project/plans/core-tests.md) says how. The run installs its npm
 dependencies outside the checkout, so it does not rewrite `website/yarn.lock`.
 
 ## Defects this conversion surfaced
@@ -172,6 +172,7 @@ in and logout; `views.spec.js`, that a reload keeps the session.
 | Captions: typed, imported, styled, over the viewer, carried by renders | `captions.spec.js` | UI + API |
 | Captions transcribed through the stub audio engine and the worker; library media analysed | `captions.spec.js` | UI + API, `@slow` |
 | Render list | `renders.spec.js` | API + UI |
+| The tour's box: wholly inside the window when it opens, and nothing in it wider than the box | `tour.spec.js` | UI |
 | `GET /healthz` with no session; `GET /health` needing one, its contract fields (the preview slots among them), the running worker answering | `health.spec.js` | API |
 | The media library (`GET /media`), signed URLs for media, preview frames and downloads that load in a page with no session, and `/data` answering no file | `media.spec.js` | API + UI |
 | Preview contract, malformed input, partial writes | `api-contract.spec.js` | API |
