@@ -498,6 +498,11 @@ accepted are now refused, and a production stack needs its own signing key.
   keeps a caption in place and shows the words said under it. A word stays
   between its neighbours; what a tool changed saves itself, and a tap still
   seeks.
+- **The timeline tools flow to fill their panel.** As many tools to a row
+  as the Timeline tools panel holds, rather than two: in the workspace's
+  column they wrap at its width, and docked as a strip over or under the
+  timeline the tools, the zoom with its bar and the render button lie in
+  one row.
 - **The timeline's lanes** (`docs/lanes.md`): the clips are one lane of
   several on one time axis, at one scale, in one box that scrolls sideways.
   A ruler above them; under them the transcript's words and the captions
