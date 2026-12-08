@@ -34,7 +34,9 @@ INVENTORY = {
     ('PUT', '/project/{item_id}/captions'),
     ('GET', '/project/{item_id}/captions/words'),
     ('POST', '/project/{item_id}/captions/import'),
+    ('POST', '/project/{item_id}/captions/said'),
     ('POST', '/project/{item_id}/captions/transcribe'),
+    ('POST', '/project/{item_id}/captions/speakers'),
     # Cues: routes/cues.py.
     ('GET', '/project/{item_id}/cues'),
     ('PUT', '/project/{item_id}/cues'),
