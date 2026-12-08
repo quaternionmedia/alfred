@@ -42,7 +42,7 @@ it is measured against what people keep and drop.
 | `silences` | segment | the stretches the audio engine heard as silence, longer than `longer_than` seconds | `longer_than` 2 |
 | `dialogue` | score | how much is said in a candidate, words a second over its whole length, so a stretch with a break in it scores by what is said around the break; scaled so the most talkative is 1 | `weight` 1 |
 | `spikes` | score | the share of a candidate's seconds in which the level rises above `level_above` times its usual and the picture moves above `motion_above` times its usual at once, each usual a baseline over the whole source; with `where_words`, only seconds in which a word is said; scaled so the spikiest is 1 | `weight` 1, `level_above` 1.5, `motion_above` 1.5, `where_words` true |
-| `label` | score | a title and a category from a labeller; skipped, with a note in the job, where there is none | `title` true, `categories` |
+| `label` | score | a title for each candidate: the topic the language engine has live over it, the strongest of those it read within the candidate ([Who spoke, and what about](editing-by-text.md#who-spoke-and-what-about)); and a category from a labeller; each skipped, with a note in the job, where there is none | `title` true, `categories` |
 | `top` | filter | the highest-scored candidates that do not overlap, by the weighted sum of their scores: `count` of them, or `per_hour` for each hour of the source when that is set | `count` 25, `per_hour` 0 |
 | `keep` | filter | the candidates between `shortest` and `longest` seconds | `shortest` 0, `longest` a day |
 | `fillers` | filter | cuts each of the `words`, separated by commas, out of what is kept | `words` um, uh, er, ah, erm, hmm |
@@ -63,12 +63,12 @@ stores a copy under a name of its own.
 
 | Recipe | Leaves | Knobs |
 |---|---|---|
-| `highlights` | the windows where the most is said, and where the talking gets loud while the picture moves, each a short of its own: `windows`, `dialogue`, `spikes`, `top`, `compose each` | shortest 8, longest 12, count 25 |
+| `highlights` | the windows where the most is said, and where the talking gets loud while the picture moves, each a short of its own: `windows`, `dialogue`, `spikes`, `top`, `label`, `compose each` | shortest 8, longest 12, count 25 |
 | `teaser` | the best windows, in order, as one piece of a chosen length: `compose together` | shortest 8, longest 12, target 60 |
-| `chapters` | one draft per stretch between long pauses | pause 4 |
-| `excerpts` | the excerpt flow's stretches, each a draft: `spans` | pause 1, shortest 10, longest 90 |
+| `chapters` | one draft per stretch between long pauses, titled: `chapters`, `label` | pause 4 |
+| `excerpts` | the excerpt flow's stretches, each a draft: `spans`, `label` | pause 1, shortest 10, longest 90 |
 | `tight-cut` | the whole source, its long pauses shortened and its filler words dropped: `fillers`, `tighten`, `compose whole` | longer_than 1.5, to 0.5, the fillers |
-| `quotes` | each sentence that stands alone, as a tall short with its words drawn in: `sentences`, `keep`, `dialogue`, `top`, `render` 1080 by 1920 with captions | shortest 3, longest 20, count 25 |
+| `quotes` | each sentence that stands alone, as a tall short with its words drawn in: `sentences`, `keep`, `dialogue`, `top`, `label`, `render` 1080 by 1920 with captions | shortest 3, longest 20, count 25 |
 
 The first values are a collaborator's advice for an evening's recording:
 clips of eight to twelve seconds, about twenty-five of them. They hold until
@@ -81,7 +81,15 @@ lists the built-in recipes and yours, each with a tick and, once ticked, its
 knobs drawn as a form project's fields are; **Sculpt** starts the run over
 the open project, and a line under the button follows it to done or failed,
 with the run's notes. The button waits, and says why, while the project has
-no transcript. **Drafts** lists what the runs left, each with its length, its
+no transcript. **Copy** on any recipe, or **Edit** on one of yours, opens it
+in the panel: its name, label and description, and its steps in order, each
+an operation chosen from the table above with its parameters, a blank one
+the operation's own and `$knob` reading one of the recipe's knobs; steps are
+added, removed and moved. **Check** asks the server whether the recipe can
+run, as saving would, and a refusal is shown beside the step it names;
+**Save as mine** stores it as yours, listed and ticked, and a built-in is
+never written. **Delete** on one of yours removes it; a draft it made keeps
+naming it. **Drafts** lists what the runs left, each with its length, its
 recipe and the scores it was chosen by; opening one takes it to Edit as any
 project, and ticking several then **Drop** lets go of them with their cues.
 On a phone the stage shows one panel at a time, chosen by a switch. The line
@@ -96,9 +104,11 @@ it.
 the render worker makes, as a transcription is made: the source's timeline
 is measured, each recipe runs over its words, its sound and its motion, and
 each draft it leaves is a project of the source's owner, named
-`<source> – <recipe> <n>`, numbered in timeline order, with where it came
-from as its `description`, its captions and its words moved into it, the
-source's render settings, and `source`:
+`<source> – <title> <n>`: the title the topic the language engine had live
+over it where the recipe's `label` step found one, the recipe's label where
+not; numbered in timeline order, with where it came from as its
+`description`, its captions and its words moved into it, the source's render
+settings, and `source`:
 
 ``` json title="A draft's source"
 {
@@ -107,9 +117,13 @@ source's render settings, and `source`:
   "values": {"shortest": "8", "longest": "12", "count": "25"},
   "spans": [[1832.4, 1841.9]],
   "scores": {"dialogue": 0.84, "spikes": 1.0},
-  "made_at": "2026-11-21T15:02:11Z"
+  "made_at": "2026-11-21T15:02:11Z",
+  "made_duration": 9.5
 }
 ```
+
+`made_duration` is how long the draft's timeline was as the recipe cut it:
+its spans, less what the recipe's edits took out of them.
 
 The source keeps the run as its `drafts_job`, `queued`, `running`, then
 `done` with how many were `made` and the run's `notes` (a step skipped, a
@@ -126,6 +140,28 @@ take the job (`drafts_not_queued`). `DELETE /project/{id}/drafts` with
 unless every id is one of this source's drafts of yours (`not_a_draft`), and
 a project that is not a draft keeps having no delete here.
 
+## Measured
+
+A recipe's first values are a guess until real recordings have been cut by
+them and people have kept, dropped, edited and rendered what came out, and
+no default moves before that is read. The signal is in the projects: a
+source's drafts as they stand, what the source keeps of each draft dropped
+from it, and the renders made from a draft. When a draft is dropped the
+source remembers it as `drafts_dropped`: its `id`, `name`, `recipe`,
+`values`, `spans`, `scores`, `made_at` and `made_duration`, as the draft
+carried them, with
+the `duration` its timeline had when it went and `dropped_at`.
+
+`./al measured` reads every project and render from the database
+`ALFRED_HOST_DB` names ([Running on the host](host-run.md)) and prints, per
+source and per recipe: how many drafts were made, held and dropped; how
+many held drafts were edited, their timeline no longer the length the recipe
+cut, so what the recipe's own edits took out is not counted; how many were
+rendered; and the mean length as made, as held and as
+rendered, so a default that is always trimmed shows. A source is named by
+its id alone. `--json` prints the report whole. The figures belong in a
+dated retrospective with the commit they were read at, never on this page.
+
 ## Through the API
 
 | Route | |
@@ -134,6 +170,9 @@ a project that is not a draft keeps having no delete here.
 | `POST /recipes` | `{name, label, description, fields, steps}`, owned by the caller; answers it with its `id` |
 | `GET /recipes/{id}` | a built-in recipe by its name, or one of the caller's by its id; 404 `unknown_recipe` otherwise |
 | `PUT /recipes/{id}` | replaces one of the caller's whole; a built-in cannot be replaced |
+| `DELETE /recipes/{id}` | deletes one of the caller's; a built-in cannot be deleted, and a draft the recipe made keeps naming it |
+| `GET /recipes/operations` | every operation a step may name: its kind, what it does, and its parameters with their kind, default, bounds and choices; the table above, for a program |
+| `POST /recipes/check` | a recipe as `POST /recipes` takes it, checked by the same rules and refused by the same codes, answered tidied and stored nowhere |
 | `POST /project/{id}/drafts` | `{recipes: [{recipe, values}]}` → `202 {job}`; the worker makes the drafts |
 | `GET /project/{id}/drafts` | `{job, drafts}`, each draft `{id, name, description, duration, source}` |
 | `DELETE /project/{id}/drafts` | `{drafts: [id]}` → `{dropped}`: those drafts and their cues |
