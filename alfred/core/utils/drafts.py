@@ -90,6 +90,7 @@ def draft_document(
             'scores': draft.scores,
             'category': draft.category,
             'made_at': made_at,
+            'made_duration': timeline['duration'],
         },
     }
 
@@ -203,6 +204,7 @@ def make_drafts(
         silences=measured.silences,
         topics=topics,
         unread=unread,
+        scenes=measured.scenes,
         unlabelled=unlabelled,
     )
     made_at = datetime.now(timezone.utc)

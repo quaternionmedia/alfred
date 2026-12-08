@@ -40,11 +40,13 @@ it is measured against what people keep and drop.
 | `sentences` | segment | each sentence, captions joined until one ends a sentence | |
 | `spans` | segment | stretches cut at pauses and at the ends of sentences, between `shortest` and `longest` seconds, each in its chapter: the excerpt flow's proposal | `pause` 1, `chapter_pause` 4, `shortest` 10, `longest` 90 |
 | `silences` | segment | the stretches the audio engine heard as silence, longer than `longer_than` seconds | `longer_than` 2 |
+| `speakers` | segment | each turn a speaker takes, a run of words carrying one speaker as the Transcript names them ([Who spoke, and what about](editing-by-text.md#who-spoke-and-what-about)): every speaker's turns, the unnamed among them, or `who`'s alone; a turn shorter than `shortest` is left out and one longer than `longest` is cut at word ends | `who`, `shortest` 3, `longest` 60 |
 | `dialogue` | score | how much is said in a candidate, words a second over its whole length, so a stretch with a break in it scores by what is said around the break; scaled so the most talkative is 1 | `weight` 1 |
 | `spikes` | score | the share of a candidate's seconds in which the level rises above `level_above` times its usual and the picture moves above `motion_above` times its usual at once, each usual a baseline over the whole source; with `where_words`, only seconds in which a word is said; scaled so the spikiest is 1 | `weight` 1, `level_above` 1.5, `motion_above` 1.5, `where_words` true |
 | `label` | score | a title for each candidate: the topic the language engine has live over it, the strongest of those it read within the candidate ([Who spoke, and what about](editing-by-text.md#who-spoke-and-what-about)); a category, the one of `categories` (separated by commas) a labeller sorts what is said in the candidate into; and, with `score`, how well the labeller says it stands alone, 0 to 1, under `label` ([The labeller](#the-labeller)); each skipped, with a note in the job, where there is none | `title` true, `categories`, `score` false |
 | `top` | filter | the highest-scored candidates that do not overlap, by the weighted sum of their scores: `count` of them, or `per_hour` for each hour of the source when that is set | `count` 25, `per_hour` 0 |
 | `keep` | filter | the candidates between `shortest` and `longest` seconds | `shortest` 0, `longest` a day |
+| `scenes` | filter | each candidate's edges moved to the nearest scene change within `within` seconds of them, where the picture cuts from one shot to another ([What is measured](measures.md#scene-changes)), so a cut does not land inside a shot; skipped, with a note in the job, where no cut was measured | `within` 1 |
 | `fillers` | filter | cuts each of the `words`, separated by commas, out of what is kept | `words` um, uh, er, ah, erm, hmm |
 | `tighten` | edit | cuts every pause between words longer than `longer_than` seconds down to `to` seconds | `longer_than` 1.5, `to` 0.5 |
 | `excerpt` | edit | each candidate as a draft of its own: `compose` with `how` `each` | |
@@ -103,8 +105,17 @@ lists the built-in recipes and yours, each with a tick and, once ticked, its
 knobs drawn as a form project's fields are; **Sculpt** starts the run over
 the open project, and a line under the button follows it to done or failed,
 with the run's notes. The button waits, and says why, while the project has
-no transcript. **Drafts** lists what the runs left, each with its length, its
-recipe, its category where a labeller gave one, and its scores; opening one takes it to Edit as any
+no transcript. **Copy** on any recipe, or **Edit** on one of yours, opens it
+in the panel: its name, label and description, and its steps in order, each
+an operation chosen from the table above with its parameters, a blank one
+the operation's own and `$knob` reading one of the recipe's knobs; steps are
+added, removed and moved. **Check** asks the server whether the recipe can
+run, as saving would, and a refusal is shown beside the step it names;
+**Save as mine** stores it as yours, listed and ticked, and a built-in is
+never written. **Delete** on one of yours removes it; a draft it made keeps
+naming it. **Drafts** lists what the runs left, each with its length, its
+recipe, its category where a labeller gave one, and the scores it was
+chosen by; opening one takes it to Edit as any
 project, and ticking several then **Drop** lets go of them with their cues.
 On a phone the stage shows one panel at a time, chosen by a switch. The line
 under the rail offers **Next: Sculpt** from Source once a project is
@@ -132,9 +143,13 @@ settings, and `source`:
   "spans": [[1832.4, 1841.9]],
   "scores": {"dialogue": 0.84, "spikes": 1.0, "label": 0.8},
   "category": "story",
-  "made_at": "2026-11-21T15:02:11Z"
+  "made_at": "2026-11-21T15:02:11Z",
+  "made_duration": 9.5
 }
 ```
+
+`made_duration` is how long the draft's timeline was as the recipe cut it:
+its spans, less what the recipe's edits took out of them.
 
 `category` is the one a labeller sorted the draft into, empty where none was
 asked or the answer named none; `scores.label` is how well the labeller said
@@ -155,6 +170,28 @@ take the job (`drafts_not_queued`). `DELETE /project/{id}/drafts` with
 unless every id is one of this source's drafts of yours (`not_a_draft`), and
 a project that is not a draft keeps having no delete here.
 
+## Measured
+
+A recipe's first values are a guess until real recordings have been cut by
+them and people have kept, dropped, edited and rendered what came out, and
+no default moves before that is read. The signal is in the projects: a
+source's drafts as they stand, what the source keeps of each draft dropped
+from it, and the renders made from a draft. When a draft is dropped the
+source remembers it as `drafts_dropped`: its `id`, `name`, `recipe`,
+`values`, `spans`, `scores`, `made_at` and `made_duration`, as the draft
+carried them, with
+the `duration` its timeline had when it went and `dropped_at`.
+
+`./al measured` reads every project and render from the database
+`ALFRED_HOST_DB` names ([Running on the host](host-run.md)) and prints, per
+source and per recipe: how many drafts were made, held and dropped; how
+many held drafts were edited, their timeline no longer the length the recipe
+cut, so what the recipe's own edits took out is not counted; how many were
+rendered; and the mean length as made, as held and as
+rendered, so a default that is always trimmed shows. A source is named by
+its id alone. `--json` prints the report whole. The figures belong in a
+dated retrospective with the commit they were read at, never on this page.
+
 ## Through the API
 
 | Route | |
@@ -163,6 +200,9 @@ a project that is not a draft keeps having no delete here.
 | `POST /recipes` | `{name, label, description, fields, steps}`, owned by the caller; answers it with its `id` |
 | `GET /recipes/{id}` | a built-in recipe by its name, or one of the caller's by its id; 404 `unknown_recipe` otherwise |
 | `PUT /recipes/{id}` | replaces one of the caller's whole; a built-in cannot be replaced |
+| `DELETE /recipes/{id}` | deletes one of the caller's; a built-in cannot be deleted, and a draft the recipe made keeps naming it |
+| `GET /recipes/operations` | every operation a step may name: its kind, what it does, and its parameters with their kind, default, bounds and choices; the table above, for a program |
+| `POST /recipes/check` | a recipe as `POST /recipes` takes it, checked by the same rules and refused by the same codes, answered tidied and stored nowhere |
 | `POST /project/{id}/drafts` | `{recipes: [{recipe, values}]}` → `202 {job}`; the worker makes the drafts |
 | `GET /project/{id}/drafts` | `{job, drafts}`, each draft `{id, name, description, duration, source}` |
 | `DELETE /project/{id}/drafts` | `{drafts: [id]}` → `{dropped}`: those drafts and their cues |

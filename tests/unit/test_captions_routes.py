@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from pymongo.errors import DocumentTooLarge
 
 from alfred import config
 from alfred.core.models.captions import RUNNING
@@ -28,6 +29,8 @@ class FakeCaptionsStore:
         self.projects = {p['_id']: copy.deepcopy(p) for p in projects}
         self.writes = []
         self.projections = []
+        # What the database says to the next write, when it refuses one.
+        self.refuses = None
 
     async def find(self, query, projection=routes.PROJECTION):
         self.projections.append(projection)
@@ -45,8 +48,49 @@ class FakeCaptionsStore:
         return await self.find(query, routes.WORDS)
 
     async def set(self, project_id, fields):
+        if self.refuses is not None:
+            raise self.refuses
         self.writes.append(copy.deepcopy(fields))
         self.projects[project_id].update(copy.deepcopy(fields))
+
+    async def sources(self, project_id, names, scope):
+        """As `CaptionsStore.sources`: the draft's sources up the chain, then
+        the other projects in scope that play one of `names` and hold words."""
+
+        def reachable(project):
+            return project is not None and all(
+                project.get(k) == v for k, v in scope.items()
+            )
+
+        seen = {project_id}
+        chain = []
+        current = self.projects.get(project_id)
+        while reachable(current):
+            parent = (current.get('source') or {}).get('project')
+            if (
+                not parent
+                or not ObjectId.is_valid(str(parent))
+                or ObjectId(str(parent)) in seen
+            ):
+                break
+            seen.add(ObjectId(str(parent)))
+            current = self.projects.get(ObjectId(str(parent)))
+            if reachable(current):
+                chain.append(copy.deepcopy(current))
+        others = [
+            copy.deepcopy(p)
+            for pid, p in sorted(
+                self.projects.items(), key=lambda kv: kv[0], reverse=True
+            )
+            if pid not in seen
+            and reachable(p)
+            and p.get('words')
+            and any(
+                c.get('name') in names for c in (p.get('edl') or {}).get('clips') or []
+            )
+        ]
+        others.sort(key=lambda p: bool(p.get('source')))
+        return chain + others
 
     async def claim(self, project_id, job, stale_before):
         current = self.projects[project_id].get('captions_job') or {}
@@ -56,6 +100,112 @@ class FakeCaptionsStore:
             return False
         self.projects[project_id]['captions_job'] = copy.deepcopy(job)
         return True
+
+
+class TestNamingSpeakers:
+    """`POST /project/{id}/captions/speakers`: the engine's turns stood in for
+    at `measures.sound_of`."""
+
+    WORDS = [
+        {'start': 0.5, 'end': 0.9, 'text': 'Hello', 'segment': 0},
+        {'start': 1.0, 'end': 1.4, 'text': 'there.', 'segment': 0},
+        {'start': 2.5, 'end': 2.9, 'text': 'Hi.', 'segment': 1},
+        {'start': 3.5, 'end': 3.9, 'text': 'Mine', 'segment': 1, 'speaker': 'Alice'},
+    ]
+    TURNS = [
+        {'start': 0.0, 'end': 2.0, 'speaker': 'A'},
+        {'start': 2.0, 'end': 4.0, 'speaker': 'B'},
+    ]
+
+    @pytest.fixture
+    def hearing(self, monkeypatch, engine):
+        asked = []
+
+        def sound_of(name, features):
+            asked.append((name, tuple(features)))
+            return {'speakers': copy.deepcopy(self.TURNS)}
+
+        monkeypatch.setattr(routes.measures, 'sound_of', sound_of)
+        return asked
+
+    def test_the_unnamed_words_take_the_voices_heard_over_them(self, api, hearing):
+        """Mutation: name the words a person named too -- red."""
+        mine = project(words=copy.deepcopy(self.WORDS))
+        client, store, _ = api(OWNER, mine)
+        res = client.post(f'/project/{mine["_id"]}/captions/speakers')
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body['named'] == 3
+        assert body['speakers'] == {'A': 2, 'B': 1, 'Alice': 1}
+        assert [w.get('speaker') for w in body['words']] == ['A', 'A', 'B', 'Alice']
+        assert [w.get('speaker') for w in store.writes[-1]['words']] == [
+            'A',
+            'A',
+            'B',
+            'Alice',
+        ]
+        # The engine is asked for speakers alone, once per file that sounds.
+        assert hearing == [('videos/talk.mp4', ('speakers',))]
+
+    def test_a_project_with_no_words_is_422(self, api, hearing):
+        mine = project(words=[])
+        client, store, _ = api(OWNER, mine)
+        res = client.post(f'/project/{mine["_id"]}/captions/speakers')
+        assert res.status_code == 422
+        assert res.json()['code'] == 'no_words'
+        assert store.writes == [] and hearing == []
+
+    def test_without_an_engine_it_is_503(self, api, monkeypatch):
+        monkeypatch.setattr(config, 'AUDIO_ENGINE_URL', None)
+        mine = project(words=copy.deepcopy(self.WORDS))
+        client, store, _ = api(OWNER, mine)
+        res = client.post(f'/project/{mine["_id"]}/captions/speakers')
+        assert res.status_code == 503
+        assert res.json()['code'] == 'audio_engine_missing'
+        assert store.writes == []
+
+    def test_an_engine_without_the_feature_is_its_refusal(
+        self, api, monkeypatch, engine
+    ):
+        def refuses(name, features):
+            raise audio_engine.AudioEngineRefused('the audio engine would not take it')
+
+        monkeypatch.setattr(routes.measures, 'sound_of', refuses)
+        mine = project(words=copy.deepcopy(self.WORDS))
+        client, store, _ = api(OWNER, mine)
+        res = client.post(f'/project/{mine["_id"]}/captions/speakers')
+        assert res.status_code == 422
+        assert res.json()['code'] == 'audio_engine_refused'
+        assert store.writes == []
+
+    def test_a_timeline_with_nothing_that_sounds_is_422(self, api, hearing):
+        mine = project(
+            words=copy.deepcopy(self.WORDS),
+            edl={
+                'clips': [
+                    {
+                        'type': 'template',
+                        'name': 'makeColor',
+                        'duration': 2,
+                        'data': {'color': '#000000'},
+                    }
+                ]
+            },
+        )
+        client, store, _ = api(OWNER, mine)
+        res = client.post(f'/project/{mine["_id"]}/captions/speakers')
+        assert res.status_code == 422
+        assert res.json()['code'] == 'timeline_silent'
+        assert hearing == []
+
+    def test_somebody_else_s_project_is_404(self, api, hearing):
+        theirs = project(words=copy.deepcopy(self.WORDS))
+        client, store, _ = api(STRANGER, theirs)
+        assert (
+            client.post(f'/project/{theirs["_id"]}/captions/speakers').status_code
+            == 404
+        )
+        assert hearing == []
 
 
 class RefusingQueue:
@@ -283,6 +433,30 @@ class TestSaving:
         assert len(res.json()['captions']) == 5000
         assert len(store.writes[-1]['captions']) == 5000
 
+    def test_a_write_the_database_would_not_take_is_refused_naming_the_size(self, api):
+        mine = project()
+        client, store, _ = api(OWNER, mine)
+        store.refuses = DocumentTooLarge(
+            'BSON document too large (17000000 bytes) - the connected server '
+            'supports BSON document sizes up to 16793598 bytes.'
+        )
+        res = client.put(
+            url(mine),
+            json={
+                'captions': [{'start': 0, 'end': 1, 'text': 'x'}],
+                'words': [{'start': 0, 'end': 1, 'text': 'x', 'segment': 0}],
+            },
+        )
+        assert res.status_code == 413, res.text
+        assert res.json() == {
+            'detail': "The project's document with these captions and words would be "
+            'larger than the database holds: BSON document too large (17000000 '
+            'bytes) - the connected server supports BSON document sizes up to '
+            '16793598 bytes.',
+            'code': 'project_too_large',
+        }
+        assert store.writes == []
+
     def test_other_fields_are_422(self, api):
         mine = project()
         client, store, _ = api(OWNER, mine)
@@ -426,6 +600,122 @@ TIMELINE = {
     ],
     'duration': 5,
 }
+
+
+def heard_by(clips, words, captions=(), **fields):
+    """A project of OWNER's whose timeline plays `clips` and says `words`."""
+    return project(
+        edl={'clips': clips},
+        words=[{'start': a, 'end': b, 'text': t} for a, b, t in words],
+        captions=[{'start': a, 'end': b, 'text': t} for a, b, t in captions],
+        **fields,
+    )
+
+
+TALK = 'videos/talk.mp4'
+
+
+def talk(inpoint, duration):
+    return {'type': 'video', 'name': TALK, 'inpoint': inpoint, 'duration': duration}
+
+
+class TestWhatWasSaid:
+    """`POST /project/{id}/captions/said`: what a draft's sources say over
+    the stretches of a file its timeline now plays and holds no words for."""
+
+    def chain(self):
+        recording = heard_by(
+            [talk(0, 30)],
+            [(t + 0.1, t + 0.6, f'w{t}') for t in range(30)],
+            [(20, 24, 'w20 w21 w22 w23')],
+        )
+        teaser = heard_by(
+            [talk(10, 5), talk(20, 5)],
+            [(0.1, 0.6, 'w10'), (5.1, 5.6, 'twenty, corrected')],
+            source={'project': str(recording['_id']), 'recipe': 'teaser'},
+        )
+        quote = heard_by(
+            [talk(20, 1)],
+            [],
+            source={'project': str(teaser['_id']), 'recipe': 'quotes'},
+        )
+        return recording, teaser, quote
+
+    def test_each_stretch_from_the_nearest_source_that_plays_it(self, api):
+        recording, teaser, quote = self.chain()
+        client, store, _ = api(OWNER, recording, teaser, quote)
+        res = client.post(
+            url(quote, '/said'),
+            json={'windows': [{'name': TALK, 'start': 20, 'end': 27}]},
+        )
+        assert res.status_code == 200, res.text
+        [stretch] = res.json()['said']
+        assert (stretch['name'], stretch['start'], stretch['end']) == (TALK, 20, 27)
+        texts = [w['text'] for w in stretch['words']]
+        # 20 to 25 s from the teaser, which corrected a word and holds no other
+        # there; 25 to 27 s from the recording, which the teaser does not play.
+        assert texts == ['twenty, corrected', 'w25', 'w26']
+        assert stretch['words'][0]['start'] == 20.1
+        # The recording's caption at 20 s is in a stretch the teaser plays.
+        assert stretch['captions'] == []
+        assert not store.writes
+
+    def test_a_caption_running_past_the_stretch_is_cut_to_it(self, api):
+        recording, _, _ = self.chain()
+        draft = heard_by([talk(0, 1)], [], source={'project': str(recording['_id'])})
+        client, _, _ = api(OWNER, recording, draft)
+        res = client.post(
+            url(draft, '/said'),
+            json={'windows': [{'name': TALK, 'start': 22, 'end': 26}]},
+        )
+        assert res.json()['said'][0]['captions'] == [
+            {'start': 22.0, 'end': 24.0, 'text': 'w22 w23'}
+        ]
+
+    def test_another_project_playing_the_file_is_read_when_no_source_is(self, api):
+        recording, _, _ = self.chain()
+        fresh = heard_by([talk(0, 2)], [])
+        client, _, _ = api(OWNER, recording, fresh)
+        res = client.post(
+            url(fresh, '/said'),
+            json={'windows': [{'name': TALK, 'start': 5, 'end': 7}]},
+        )
+        assert [w['text'] for w in res.json()['said'][0]['words']] == ['w5', 'w6']
+
+    def test_nobody_else_s_projects_are_read(self, api):
+        recording, _, _ = self.chain()
+        theirs = {**recording, '_id': ObjectId(), 'owner': STRANGER.email}
+        fresh = heard_by([talk(0, 2)], [])
+        client, _, _ = api(OWNER, theirs, fresh)
+        res = client.post(
+            url(fresh, '/said'),
+            json={'windows': [{'name': TALK, 'start': 5, 'end': 7}]},
+        )
+        assert res.json()['said'][0]['words'] == []
+
+    def test_a_project_not_yours_is_not_found(self, api):
+        recording, _, quote = self.chain()
+        client, _, _ = api(STRANGER, recording, quote)
+        res = client.post(
+            url(quote, '/said'),
+            json={'windows': [{'name': TALK, 'start': 0, 'end': 1}]},
+        )
+        assert res.status_code == 404
+
+    @pytest.mark.parametrize(
+        'body',
+        [
+            {'windows': [{'name': TALK, 'start': -1, 'end': 1}]},
+            {'windows': [{'name': '', 'start': 0, 'end': 1}]},
+            {'windows': [{'name': TALK, 'start': 0, 'end': 1, 'extra': 1}]},
+            {'windows': [{'name': TALK, 'start': 0, 'end': 1}] * 51},
+            {},
+        ],
+    )
+    def test_a_body_out_of_shape_is_refused(self, api, body):
+        _, _, quote = self.chain()
+        client, _, _ = api(OWNER, quote)
+        assert client.post(url(quote, '/said'), json=body).status_code == 422
 
 
 class TestTheTimeline:

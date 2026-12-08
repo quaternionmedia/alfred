@@ -232,11 +232,6 @@ def start(name, argv, cwd, env):
     """`argv` detached, its output in the log named for it; the process."""
     LOGS.mkdir(parents=True, exist_ok=True)
     log = (LOGS / f'{name}.log').open('w', encoding='utf-8')
-    options = {}
-    if os.name == 'nt':
-        options['creationflags'] = 0x00000008 | 0x00000200  # DETACHED, NEW_GROUP
-    else:
-        options['start_new_session'] = True
     return subprocess.Popen(
         argv,
         cwd=cwd,
@@ -244,7 +239,7 @@ def start(name, argv, cwd, env):
         stdout=log,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
-        **options,
+        **family.detached(),
     )
 
 

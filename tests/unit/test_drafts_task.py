@@ -93,6 +93,7 @@ def measured(monkeypatch, tmp_path):
             levels=series(1, {10, 40, 41}),
             motion=series(1, {40, 41, 50}),
             silences=[{'start': 25, 'end': 34}],
+            scenes=[0, 10.3, 34.2, 60],
             notes=['videos/other.mp4: its motion was not measured: gone'],
         )
 
@@ -276,6 +277,35 @@ class TestLabels:
 
 
 class TestMakingDrafts:
+    def test_the_picture_s_cuts_reach_a_recipe_s_scenes_step(self, measured):
+        """Mutation: leave the cuts out of the recipe's source -- red, the step
+        says none was measured."""
+        mine = source()
+        projects, recipes = FakeCollection(mine), FakeCollection(
+            {
+                '_id': ObjectId(),
+                'owner': 'owner@example.com',
+                'name': 'cut',
+                'label': 'Cut',
+                'fields': [],
+                'steps': [
+                    {'op': 'chapters', 'pause': 4},
+                    {'op': 'scenes', 'within': 1.5},
+                    {'op': 'compose', 'how': 'each'},
+                ],
+            }
+        )
+        recipe_id = next(iter(recipes.documents))
+        made, notes = drafts.make_drafts(
+            mine, [{'recipe': str(recipe_id)}], projects, recipes
+        )
+        assert made == 2
+        assert not [n for n in notes if 'scenes' in n]
+        assert [d['source']['spans'] for d in projects.inserted] == [
+            [[0, 24.4]],
+            [[34.2, 51.9]],
+        ]
+
     def test_each_draft_is_a_project_of_the_owner_carrying_its_source(self, measured):
         mine = source()
         projects, recipes = FakeCollection(mine), FakeCollection()
@@ -312,6 +342,7 @@ class TestMakingDrafts:
         assert len(source_of['spans']) == 1
         assert set(source_of['scores']) == {'dialogue', 'spikes'}
         assert isinstance(source_of['made_at'], datetime)
+        assert source_of['made_duration'] == first['edl']['duration']
         assert 'of the source' in first['description']
 
     def test_the_source_gets_a_cue_per_draft_and_keeps_other_writers(self, measured):
@@ -325,6 +356,21 @@ class TestMakingDrafts:
         assert [c['label'] for c in ours] == ['Chapters 1', 'Chapters 2']
         assert all(c['kind'] == 'draft' and ObjectId.is_valid(c['ref']) for c in ours)
         assert {c['ref'] for c in ours} == {str(d['_id']) for d in projects.inserted}
+
+    def test_thousands_of_cues_on_the_source_are_written(self, measured):
+        """Nothing counts a source's cues: a run over a source many runs and
+        writers have marked adds its own."""
+        crowded = source(
+            cues=[
+                {'start': n, 'label': f'mark {n}', 'source': 'editor'}
+                for n in range(3000)
+            ]
+        )
+        projects, recipes = FakeCollection(crowded), FakeCollection()
+        drafts.make_drafts(crowded, [{'recipe': 'chapters'}], projects, recipes)
+        cues = projects.documents[crowded['_id']]['cues']
+        assert len(cues) == 3002
+        assert len([c for c in cues if c['source'] == CUE_SOURCE]) == 2
 
     def test_a_second_run_replaces_the_drafts_cues_and_leaves_the_old_drafts(
         self, measured
