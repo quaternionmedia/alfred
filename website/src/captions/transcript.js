@@ -1,6 +1,8 @@
 import m from 'mithril'
+import { message } from 'alertifyjs'
 import { auth } from '../Login'
 import { requestProblem } from '../Problem'
+import { Health } from '../Health'
 import { Edl } from '../Video'
 import { Player } from '../Player'
 import {
@@ -10,18 +12,24 @@ import {
   cutSpans,
   followClips,
   inOf,
+  revealed,
+  saidOnto,
   timelineEnd,
 } from '../ClipWindow'
 import { Captions, captionProblem } from './store'
 
 /**
  * The transcript's words, the selection, the cut (`cutRanges`) and its undo; and the
- * words and captions following the timeline tools (`followClips`).
+ * words and captions following the timeline tools (`followClips`), with what was said
+ * over the material an edit shows asked of the server (`revealed`, `saidOnto`).
  * Rules: docs/captions.md, "Editing by text".
  */
 
 // How many cuts can be undone.
 export const UNDO_DEPTH = 10
+
+// How long what was said waits for a save already away, in milliseconds.
+const SAID_RETRY_MS = 300
 
 /** A word as the server keeps it. */
 const plain = ({ start, end, text, segment, speaker }) => ({
@@ -41,7 +49,14 @@ const marked = () => {
   let start = 0
   return Edl.edl.filter(Boolean).map(clip => {
     const duration = clipSeconds(clip)
-    const mark = { key: clip, type: clip.type, start, duration, inpoint: inOf(clip) }
+    const mark = {
+      key: clip,
+      type: clip.type,
+      name: clip.name,
+      start,
+      duration,
+      inpoint: inOf(clip),
+    }
     start += duration
     return mark
   })
@@ -81,6 +96,9 @@ export const Transcript = {
   // What the last cut took, or gave back: `{words, seconds, undone?}`.
   last: null,
   busy: null,
+  // What the last naming by the sound did: `{named, speakers}`, or an error.
+  naming: false,
+  namedLast: null,
   // Bumped when the words change; paragraphs redraw on it.
   version: 0,
   // Cuts that can be undone, the last one last.
@@ -328,6 +346,81 @@ export const Transcript = {
       Captions.sort()
     }
     if (wordsMoved || captionsMoved) Transcript.changed = true
+    const shown = revealed(before, after)
+    if (shown.length && Transcript.projectId) Transcript.askSaid(Transcript.projectId, shown)
+  },
+
+  /**
+   * Ask the server what was said over the stretches of files an edit showed
+   * (`POST /project/{id}/captions/said`), and put it onto the timeline.
+   */
+  askSaid: (project, shown) => {
+    const windows = shown.map(({ name, start, end }) => ({ name, start, end }))
+    return auth(`/project/${project}/captions/said`, { method: 'POST', body: { windows } })
+      .then(answer => Transcript.landSaid(project, shown, (answer && answer.said) || []))
+      .catch(err => {
+        message(
+          `What was said over the material this edit showed could not be read: ${
+            requestProblem(err) || 'no answer'
+          }`,
+          6
+        )
+      })
+  },
+
+  /**
+   * What was said over `shown`, onto the timeline where each clip plays it
+   * now (`saidOnto`): unsaved, so it saves with the timeline as a tool's edit
+   * does. A clip gone since is passed over; a save already away is waited for,
+   * so what it carries does not count these as saved.
+   */
+  landSaid: (project, shown, said) => {
+    if (Transcript.projectId !== project || Captions.projectId !== project) return
+    if (Captions.busy) {
+      setTimeout(() => Transcript.landSaid(project, shown, said), SAID_RETRY_MS)
+      return
+    }
+    const held = {
+      words: [...Transcript.words],
+      captions: Captions.list.filter(c => !captionProblem(c)),
+    }
+    let segment =
+      held.words.reduce(
+        (top, w) => Math.max(top, Number.isInteger(w.segment) ? w.segment : -1),
+        -1
+      ) + 1
+    const words = []
+    const captions = []
+    shown.forEach((window, i) => {
+      const at = Edl.edl.indexOf(window.key)
+      if (at < 0 || !said[i]) return
+      const clip = { ...window.key, start: Edl.startOf(at) }
+      const stretch = { ...said[i], start: window.start, end: window.end }
+      const added = saidOnto(stretch, clip, held, segment)
+      added.words.forEach(word => {
+        segment = Math.max(segment, word.segment + 1)
+        words.push(word)
+        held.words.push(word)
+      })
+      added.captions.forEach(caption => {
+        captions.push(caption)
+        held.captions.push(caption)
+      })
+    })
+    if (!words.length && !captions.length) return
+    if (words.length) {
+      Transcript.words = [...Transcript.words, ...words].sort(
+        (a, b) => Number(a.start) - Number(b.start) || Number(a.end) - Number(b.end)
+      )
+      Transcript.selection = null
+      Transcript.version++
+    }
+    if (captions.length) {
+      Captions.replace([...Captions.list, ...captions])
+      Captions.sort()
+    }
+    Transcript.changed = true
+    m.redraw()
   },
 
   /** A kept draft's captions and words come back with its timeline (Draft.js). */
@@ -355,6 +448,43 @@ export const Transcript = {
   plainWords: () => Transcript.words.map(plain),
 
   /** Name who said the words from `from` to `to`, inclusive: every one carries it. Unsaved. */
+  /** Why the speakers cannot be named by the sound now, or '' when they can. */
+  cannotName: () => {
+    if (!Transcript.projectId || !Transcript.loaded) return 'Choose a project with a transcript first.'
+    if (!Transcript.words.length) return 'Transcribe the timeline first: the sound is matched to its words.'
+    if (Transcript.changed) return 'Save the transcript first: the naming writes the stored words.'
+    if (Transcript.naming) return 'Naming the speakers…'
+    const engine = Health.state && Health.state.audio_engine
+    if (engine && !engine.configured) return 'No audio engine is configured on the server (ALFRED_AUDIO_ENGINE_URL).'
+    return ''
+  },
+
+  /**
+   * Ask the server to name the words nobody has named by the voices the
+   * audio engine hears (`POST /project/{id}/captions/speakers`), then read
+   * the words back.
+   */
+  nameSpeakers: () => {
+    const projectId = Transcript.projectId
+    if (Transcript.cannotName()) return Promise.resolve()
+    Transcript.naming = true
+    Transcript.namedLast = null
+    return auth(`/project/${projectId}/captions/speakers`, { method: 'POST' })
+      .then(answer => {
+        if (Transcript.projectId !== projectId) return
+        Transcript.namedLast = { named: answer.named, speakers: answer.speakers || {} }
+        return Transcript.load(projectId)
+      })
+      .catch(err => {
+        if (Transcript.projectId !== projectId) return
+        Transcript.namedLast = { error: requestProblem(err) || 'no answer' }
+      })
+      .then(() => {
+        if (Transcript.projectId === projectId) Transcript.naming = false
+        m.redraw()
+      })
+  },
+
   setSpeaker: (from, to, name) => {
     const speaker = String(name || '').trim().slice(0, 60)
     const words = Transcript.words.map((word, i) => {

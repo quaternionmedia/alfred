@@ -137,12 +137,15 @@ it.
   api image has fontconfig and a host may not. Without it the api says so at
   start and leaves the font list as it was, which on a fresh database is
   empty: a text template's font choice offers nothing.
+- **Terminals.** `up` opens none. On Windows each process is started with a
+  console that shows no window, which the interpreter a virtual
+  environment's python starts, and the server `uv run` starts, share.
 - **Ports.** The api holds 1732 as the stack's would, so `./al dev` refuses
   to start beside it and names it. Run one or the other, or move one with
   `ALFRED_PORT`.
 - **`./al`.** Its stack commands, `./al stop`, `./al logs`, `./al sh` and
-  `./al docker`, address compose and do nothing for these processes: stop
-  each in its terminal. An edit under `alfred/` restarts the api by itself;
+  `./al docker`, address compose and do nothing for these processes:
+  `./al host down` stops them. An edit under `alfred/` restarts the api by itself;
   `./al docker restart api` is for the bind mount, which there is none of.
 - **The data.** The stack's database lives in `database/`, in its own
   container's format. The host's MongoDB starts empty, and the api seeds its

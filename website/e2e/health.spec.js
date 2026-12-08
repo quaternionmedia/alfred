@@ -35,6 +35,7 @@ test.describe('health', () => {
       'api',
       'audio_engine',
       'db',
+      'labeller',
       'language_engine',
       'previews',
       'queue',
@@ -48,8 +49,10 @@ test.describe('health', () => {
     // many may be drawn at once (ALFRED_PREVIEW_CONCURRENCY).
     expect(Object.keys(health.previews).sort()).toEqual(['limit', 'running', 'waiting'])
     expect(health.previews.limit).toBeGreaterThanOrEqual(1)
-    expect(Object.keys(health.audio_engine).sort()).toEqual(['configured', 'detail', 'ok'])
-    expect(Object.keys(health.language_engine).sort()).toEqual(['configured', 'detail', 'ok'])
+    // `page`: where a browser opens each engine's own page.
+    expect(Object.keys(health.audio_engine).sort()).toEqual(['configured', 'detail', 'ok', 'page'])
+    expect(Object.keys(health.language_engine).sort()).toEqual(['configured', 'detail', 'ok', 'page'])
+    expect(Object.keys(health.labeller).sort()).toEqual(['configured', 'detail', 'ok'])
   })
 
   test('the running worker answers, so the renderer is ok', async ({

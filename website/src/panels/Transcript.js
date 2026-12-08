@@ -8,6 +8,7 @@ import { User } from '../User'
 import { SaveState } from '../Autosave'
 import { JobLine, TranscribeButton, TranscribeConfirm, transcribeBlocker } from './Captions'
 import { Conversation } from '../captions/conversation'
+import { OpenIn } from '../Stages'
 import '../captions/captions.scss'
 
 /**
@@ -224,6 +225,46 @@ const Words = () => {
   }
 }
 
+/** The speakers named by the voices the audio engine hears, and what the last naming did. */
+const NameSpeakers = {
+  view: () => {
+    const blocker = Transcript.cannotName()
+    const last = Transcript.namedLast
+    const said = last
+      ? last.error
+        ? `Could not name the speakers: ${last.error}`
+        : `Named ${plural(last.named, 'word')} by the sound` +
+          (Object.keys(last.speakers).length
+            ? `: ${Object.entries(last.speakers)
+                .map(([who, n]) => `${who} ${n}`)
+                .join(', ')}.`
+            : '.')
+      : null
+    return m('p.captionsnote.naming#transcript-naming', [
+      m(
+        'button#transcript-name-speakers',
+        {
+          type: 'button',
+          disabled: Boolean(blocker),
+          title:
+            blocker ||
+            'Ask the audio engine who is speaking when, and letter the words nobody has named by the voice heard over them',
+          'aria-busy': Transcript.naming ? 'true' : 'false',
+          onclick: () => Transcript.nameSpeakers(),
+        },
+        Transcript.naming ? 'Naming the speakers…' : 'Name speakers by the sound'
+      ),
+      said ? m('span#transcript-named', { role: 'status' }, ` ${said}`) : null,
+    ])
+  },
+}
+
+/** Where the language engine's own page is, as the health report names it. */
+const readingPage = () => {
+  const engine = Health.state && Health.state.language_engine
+  return (engine && engine.page) || null
+}
+
 /** What the language engine reads in the words: the speakers, the topics, the tangents. */
 const Reading = {
   view: () => {
@@ -276,6 +317,13 @@ const Reading = {
             )
           )
         : null,
+      m(OpenIn, {
+        id: 'transcript-open-in',
+        app: 'looksatwords',
+        page: readingPage(),
+        at: Conversation.id != null ? `/?conversation=${Conversation.id}` : null,
+        what: 'this reading',
+      }),
     ])
   },
 }
@@ -377,6 +425,7 @@ export const TranscriptPanel = {
 
       count
         ? [
+            m(NameSpeakers),
             m(
               'p.captionsnote#transcript-hint',
               Transcript.selection

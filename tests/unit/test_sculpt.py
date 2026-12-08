@@ -78,11 +78,55 @@ def source():
         levels=series(1, {10, 40, 41}),
         motion=series(1, {40, 41, 50}),
         silences=[{'start': 25, 'end': 34}, {'start': 52, 'end': 60}],
+        # What the language engine read: the rules were the topic early on,
+        # and the tower when it fell.
+        topics=TOPICS,
+        # The picture cuts at 10.3 s, 34.2 s and 45.4 s.
+        scenes=[10.3, 34.2, 45.4],
     )
+
+
+TOPICS = [
+    {
+        'name': 'Tower',
+        'points': [{'time': 40, 'intensity': 0.9}, {'time': 41, 'intensity': 0.5}],
+    },
+    {
+        'name': 'Rules',
+        'points': [
+            {'time': 12, 'intensity': 0.6},
+            {'time': 17, 'intensity': 0.4},
+            {'time': 40, 'intensity': 0.3},
+        ],
+    },
+]
 
 
 WORDS = sculpt.spoken(make_words())
 CAPTIONS = sculpt.spoken(make_captions())
+
+# A `label` step's parameters as resolved: titles alone, and sorting with a score.
+TITLE_ONLY = {'title': True, 'categories': '', 'score': False}
+SORTING = {'title': False, 'categories': 'rules, tower', 'score': True}
+
+
+class FakeLabeller:
+    """A labeller that sorts by a word in the text and scores by how much is
+    said, a tenth a word, counting what it is asked; or fails every ask."""
+
+    def __init__(self, failing=False):
+        self.asked = []
+        self.failing = failing
+
+    def category(self, text, categories):
+        self.asked.append(('category', text))
+        if self.failing:
+            raise RuntimeError('the labeller at labels.test: it answered 500')
+        return 'tower' if 'tower' in text.lower() else categories[0]
+
+    def alone(self, text):
+        self.asked.append(('alone', text))
+        return round(min(len(text.split()) / 10, 1.0), 2)
 
 
 class TestWindows:
@@ -200,6 +244,90 @@ class TestScores:
         assert c.scores == {}
 
 
+class TestSpeakers:
+    @staticmethod
+    def named(names):
+        """The words with a speaker per stretch of speech, from `names` by segment."""
+        return sculpt.spoken(
+            [{**w, 'speaker': names.get(w['segment'])} for w in make_words()]
+        )
+
+    def test_each_run_of_one_speaker_s_words_is_a_turn_titled_by_the_speaker(self):
+        words = self.named({0: 'Alice', 1: 'Alice', 2: 'Bob', 3: 'Bob', 4: 'Alice'})
+        found = sculpt.speakers(words, '', 0.5, 60)
+        assert [(c.start, c.end, c.title) for c in found] == [
+            (1, 7.9, 'Alice'),
+            (11, 18.9, 'Bob'),
+            (21, 21.9, 'Alice'),
+            (24, 51.9, 'Unknown'),
+        ]
+        # A turn shorter than `shortest` is left out: the question, 0.9 s.
+        assert [c.title for c in sculpt.speakers(words, '', 1, 60)] == [
+            'Alice',
+            'Bob',
+            'Unknown',
+        ]
+
+    def test_who_keeps_one_speaker_s_turns_whatever_the_case(self):
+        """Mutation: match the name exactly -- red."""
+        words = self.named({0: 'Alice', 2: 'Bob'})
+        found = sculpt.speakers(words, ' alice ', 0.1, 60)
+        assert [c.title for c in found] == ['Alice']
+        assert sculpt.speakers(words, 'nobody', 0.1, 60) == []
+
+    def test_a_short_turn_is_left_out_and_a_long_one_cut_at_word_ends(self):
+        words = self.named({n: 'Alice' for n in range(10)})
+        [whole] = sculpt.speakers(words, '', 1, 60)
+        assert (whole.start, whole.end) == (1, 51.9)
+        pieces = sculpt.speakers(words, '', 1, 20)
+        assert all(c.end - c.start <= 20 for c in pieces)
+        assert pieces[0].start == 1 and pieces[-1].end == 51.9
+        assert sculpt.speakers(self.named({0: 'Alice'}), 'Alice', 10, 60) == []
+
+    def test_shortest_above_longest_is_refused(self):
+        with pytest.raises(RecipeError, match='speakers: shortest'):
+            sculpt.speakers(WORDS, '', 9, 8)
+
+
+class TestScenes:
+    def test_each_edge_moves_to_the_nearest_cut_within_reach(self):
+        """Mutation: move an edge to a cut however far -- red."""
+        found = [Candidate(start=10, end=20), Candidate(start=34.6, end=46)]
+        kept = sculpt.snap_to_scenes(found, [10.3, 34.2, 45.4], within=1.0)
+        assert [(c.start, c.end) for c in kept] == [(10.3, 20), (34.2, 45.4)]
+
+    def test_an_edge_with_no_cut_in_reach_stays(self):
+        [c] = sculpt.snap_to_scenes([Candidate(start=12, end=30)], [10.3, 34.2], 1.0)
+        assert (c.start, c.end) == (12, 30)
+
+    def test_a_candidate_left_with_no_length_or_a_twin_goes(self):
+        found = [
+            Candidate(start=10.2, end=10.5),
+            Candidate(start=10, end=20),
+            Candidate(start=10.4, end=20.3),
+        ]
+        kept = sculpt.snap_to_scenes(found, [10.3, 20.1], 0.5)
+        assert [(c.start, c.end) for c in kept] == [(10.3, 20.1)]
+
+    def test_without_a_measure_the_step_leaves_a_note(self):
+        state = sculpt.State(candidates=[Candidate(start=10, end=20)])
+        sculpt.apply('scenes', {'within': 1.0}, state, Source(clips=[]), [], [])
+        assert state.notes == [
+            'scenes: no scene change was measured, so no edge was moved'
+        ]
+        assert (state.candidates[0].start, state.candidates[0].end) == (10, 20)
+
+    def test_a_recipe_s_windows_are_cut_at_the_picture_s_cuts(self, source):
+        steps = [
+            {'op': 'windows', 'shortest': 4, 'longest': 8, 'every': 5},
+            {'op': 'scenes', 'within': 1.5},
+            {'op': 'compose', 'how': 'each'},
+        ]
+        run = sculpt.run(steps, {}, [], source)
+        edges = {edge for d in run.drafts for edge in d.spans[0]}
+        assert {34.2, 45.4} & edges
+
+
 class TestFilters:
     def test_top_keeps_the_highest_that_do_not_overlap_in_timeline_order(self):
         a = Candidate(start=0, end=10, scores={'dialogue': 0.5})
@@ -235,6 +363,121 @@ class TestEdits:
         ranges = sculpt.tighten_ranges(WORDS, longer_than=4, to=0.5)
         # The pause from 24.4 to 34: half a second of it stays.
         assert ranges == [[24.9, 34]]
+
+
+class TestLabel:
+    def test_each_candidate_is_titled_by_the_strongest_topic_within_it(self):
+        found = [Candidate(39, 45), Candidate(10, 18), Candidate(20, 24)]
+        sculpt.titles(found, TOPICS)
+        assert [c.title for c in found] == ['Tower', 'Rules', '']
+
+    def test_a_point_s_intensity_left_out_counts_as_one(self):
+        topics = [
+            {'name': 'A', 'points': [{'time': 5}]},
+            {'name': 'B', 'points': [{'time': 5, 'intensity': 0.9}]},
+        ]
+        assert sculpt.live_topic(topics, 0, 10) == 'A'
+
+    def test_a_long_or_untidy_name_is_one_line_cut_to_length(self):
+        topics = [{'name': '  Very\n long ' + 'x' * 80, 'points': [{'time': 5}]}]
+        title = sculpt.live_topic(topics, 0, 10)
+        assert title.startswith('Very long xxx') and len(title) == 60
+
+    def test_without_a_reading_the_step_says_why_and_titles_nothing(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        unread = Source(clips=source.clips, unread='the engine was away')
+        sculpt.apply('label', {**TITLE_ONLY}, state, unread, [], [])
+        assert state.candidates[0].title == ''
+        assert state.notes == ['label: nothing was titled: the engine was away']
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        sculpt.apply('label', {**TITLE_ONLY}, state, Source(clips=[]), [], [])
+        assert state.notes == [
+            'label: nothing was titled: no topic was read over the source'
+        ]
+
+    def test_title_off_titles_nothing_and_a_category_waits_on_a_labeller(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        sculpt.apply(
+            'label',
+            {'title': False, 'categories': 'a, b', 'score': False},
+            state,
+            source,
+            [],
+            [],
+        )
+        assert state.candidates[0].title == ''
+        assert state.notes == [
+            'label: nothing was categorised: no labeller is configured'
+        ]
+
+    def test_the_note_says_why_there_is_no_labeller(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        unlabelled = Source(clips=source.clips, unlabelled='No labeller: set it')
+        sculpt.apply(
+            'label', {**SORTING, 'categories': ''}, state, unlabelled, WORDS, []
+        )
+        assert state.notes == ['label: nothing was scored: No labeller: set it']
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        sculpt.apply('label', {**SORTING}, state, unlabelled, WORDS, [])
+        assert state.notes == [
+            'label: nothing was categorised or scored: No labeller: set it'
+        ]
+
+    def test_each_candidate_is_sorted_and_scored_by_the_labeller(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45), Candidate(10, 18)])
+        sorter = FakeLabeller()
+        sculpt.apply('label', {**SORTING}, state, source, WORDS, [], sorter)
+        assert [c.category for c in state.candidates] == ['tower', 'rules']
+        # Five words fall in 39-45 s and seven in 10-18 s, a tenth each.
+        assert [c.scores['label'] for c in state.candidates] == [0.5, 0.7]
+        assert [kind for kind, _ in sorter.asked] == ['category', 'alone'] * 2
+        assert sorter.asked[0][1] == 'Oh no, the tower fell!'
+        assert state.notes == []
+
+    def test_without_categories_or_score_the_labeller_is_not_asked(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45)])
+        sorter = FakeLabeller()
+        sculpt.apply('label', {**TITLE_ONLY}, state, source, WORDS, [], sorter)
+        assert sorter.asked == []
+        assert state.notes == []
+
+    def test_a_candidate_in_which_nothing_is_said_is_not_asked(self, source):
+        state = sculpt.State(candidates=[Candidate(26, 33)])
+        sorter = FakeLabeller()
+        sculpt.apply('label', {**SORTING}, state, source, WORDS, [], sorter)
+        assert sorter.asked == []
+        assert state.candidates[0].category == ''
+        assert 'label' not in state.candidates[0].scores
+
+    def test_a_labeller_that_fails_is_one_note_and_the_rest_are_left(self, source):
+        state = sculpt.State(candidates=[Candidate(39, 45), Candidate(10, 18)])
+        sorter = FakeLabeller(failing=True)
+        sculpt.apply('label', {**SORTING}, state, source, WORDS, [], sorter)
+        assert state.notes == [
+            'label: the labeller failed, so not every candidate was labelled: '
+            'the labeller at labels.test: it answered 500'
+        ]
+        assert len(sorter.asked) == 1
+        assert [c.category for c in state.candidates] == ['', '']
+
+    def test_a_sorted_draft_carries_its_category_and_its_score(self, source):
+        steps = [
+            {'op': 'chapters'},
+            {'op': 'label', 'categories': 'rules, tower', 'score': True},
+            {'op': 'compose', 'how': 'each'},
+        ]
+        run = sculpt.run(steps, {}, [], source, labeller=FakeLabeller())
+        assert [d.category for d in run.drafts] == ['rules', 'tower']
+        assert all('label' in d.scores for d in run.drafts)
+        assert 'category tower' in run.drafts[1].description
+        assert run.notes == []
+
+    def test_a_titled_draft_carries_its_title(self, source):
+        steps = [{'op': 'chapters'}, {'op': 'label'}, {'op': 'compose', 'how': 'each'}]
+        run = sculpt.run(steps, {}, [], source)
+        assert [d.title for d in run.drafts] == ['Rules', 'Tower']
+        assert run.notes == []
+        assert 'Tower' in run.drafts[1].description
 
 
 class TestCompose:
@@ -307,8 +550,10 @@ class TestTheBuiltInRecipes:
             assert 4 <= draft.timeline['duration'] <= 8
             assert set(draft.scores) == {'dialogue', 'spikes'}
             assert draft.timeline['words']
-        # The tower falling, the two spiking seconds, is in one of them.
-        assert any(s <= 40 and 41 <= e for [s, e] in (d.spans[0] for d in run.drafts))
+        # The tower falling, the two spiking seconds, is in one of them, and
+        # that one is titled by it.
+        tower = [d for d in run.drafts if d.spans[0][0] <= 40 and 41 <= d.spans[0][1]]
+        assert tower and all(d.title == 'Tower' for d in tower)
 
     def test_teaser_is_one_draft_of_about_the_target(self, source):
         [draft] = self.run(

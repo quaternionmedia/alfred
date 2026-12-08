@@ -2,8 +2,8 @@
 
 A `Source` is what a long project gives the recipe: its clips, its captions,
 its words, and what the engines measured of its timeline, the level over
-time and the motion over time (`routes.sound`, `routes.motion`), all in
-timeline seconds. `run` takes the recipe's steps, the values a person set
+time, the motion over time and where the picture cuts (`routes.sound`,
+`routes.motion`, `routes.scenes`), all in timeline seconds. `run` takes the recipe's steps, the values a person set
 for its fields, and the source, and leaves `Draft`s: each a timeline cut
 from the source by `utils.cut`, with its captions and its words moved into
 it, the spans of the source it took, and the scores it was chosen by.
@@ -15,15 +15,19 @@ out of whatever is kept, and how the *compose* steps make the drafts. The
 operations and their parameters are `models.recipes.OPERATIONS`; the
 arithmetic of each is here, in a function named for it.
 
-Nothing here reaches the database, an engine or a model: a labeller is a
-later step, and `label` leaves a note where there is none.
+Nothing here reaches the database, an engine or a model: what the language
+engine read over the source, its topics over time, arrives in the `Source`,
+and `label` titles each candidate by the topic live over it; a labeller,
+which sorts a candidate into a recipe's categories and scores how well it
+stands alone, is handed to `run` as an object with `category` and `alone`
+(`utils.labeller`), and `label` leaves a note where there is none.
 """
 
 import math
 import re
 from bisect import bisect_left
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Protocol, Sequence
 
 from ..models.recipes import OPERATIONS, RecipeError, coerce, is_reference
 from .cut import cut_ranges, timeline_end, to_ms
@@ -47,6 +51,15 @@ class Source:
     motion: Optional[dict] = None
     # `[{start, end}]`, the timeline's silences.
     silences: list = field(default_factory=list)
+    # `[{name, points: [{time, intensity}]}]`, the topics the language engine
+    # read over the source's words, strongest first; empty where it read none.
+    topics: list = field(default_factory=list)
+    # Why the engine read nothing, where it did not; None where it did.
+    unread: Optional[str] = None
+    # Where the picture cuts from one shot to another, in timeline seconds.
+    scenes: list = field(default_factory=list)
+    # Why no labeller can be asked, where none can; None where one can.
+    unlabelled: Optional[str] = None
 
     @property
     def duration(self) -> float:
@@ -66,6 +79,8 @@ class Candidate:
     scores: Dict[str, float] = field(default_factory=dict)
     chapter: Optional[int] = None
     title: str = ''
+    # The one of a recipe's categories a labeller sorted it into.
+    category: str = ''
 
     @property
     def length(self) -> float:
@@ -91,6 +106,10 @@ class Draft:
     scores: Dict[str, float]
     render_settings: Optional[dict] = None
     captions_drawn: bool = False
+    # What it is about, where a `label` step found a topic live over it.
+    title: str = ''
+    # The category a labeller sorted it into, where a `label` step asked one.
+    category: str = ''
 
 
 @dataclass
@@ -100,6 +119,14 @@ class Run:
     notes: List[str]
     # How many candidates the steps left.
     candidates: int
+
+
+class Labeller(Protocol):
+    """What a `label` step asks of a labeller, one request a question."""
+
+    def category(self, text: str, categories: Sequence[str]) -> str: ...
+
+    def alone(self, text: str) -> Optional[float]: ...
 
 
 # --- reading the words -----------------------------------------------------------
@@ -138,6 +165,11 @@ def timecode(seconds: float) -> str:
 def words_in(words: Sequence[dict], start: float, end: float) -> List[dict]:
     """The words whose middle lies in `[start, end]`; `words` are `spoken`."""
     return [w for w in words if start <= (w['start'] + w['end']) / 2 <= end]
+
+
+def said(words: Sequence[dict], start: float, end: float) -> str:
+    """What is said in `[start, end]`: the words' text, in order."""
+    return ' '.join(w['text'] for w in words_in(words, start, end))
 
 
 # --- segment -------------------------------------------------------------------
@@ -297,6 +329,49 @@ def spans(
     return found
 
 
+# Who a word is by when nobody has said (`utils.language_engine.NOBODY`).
+UNNAMED = 'Unknown'
+
+
+def speakers(
+    words: Sequence[dict], who: str, shortest: float, longest: float
+) -> List[Candidate]:
+    """Each turn a speaker takes: a run of words carrying one speaker, from
+    the first word's start to the last word's end, titled by the speaker.
+    `who` keeps one speaker's turns alone, matched whatever the case; blank
+    keeps every speaker's, the unnamed words' turns among them. A turn
+    shorter than `shortest` seconds is left out, and one longer than
+    `longest` is cut at word ends into turns of at most that."""
+    if shortest > longest:
+        raise RecipeError(
+            f'speakers: shortest ({shortest:g}) is longer than longest ({longest:g})'
+        )
+    wanted = ' '.join(who.split()).lower()
+    runs: List[List[dict]] = []
+    for word in words:
+        name = ' '.join(str(word.get('speaker') or UNNAMED).split())
+        if runs and runs[-1][0]['_speaker'] == name:
+            runs[-1].append({**word, '_speaker': name})
+        else:
+            runs.append([{**word, '_speaker': name}])
+    found: List[Candidate] = []
+    for run in runs:
+        name = run[0]['_speaker']
+        if wanted and name.lower() != wanted:
+            continue
+        i = 0
+        while i < len(run):
+            start = run[i]['start']
+            j = i
+            while j + 1 < len(run) and run[j + 1]['end'] - start <= longest:
+                j += 1
+            end = run[j]['end']
+            if end - start >= shortest:
+                found.append(Candidate(start=to_ms(start), end=to_ms(end), title=name))
+            i = j + 1
+    return found
+
+
 def silences(quiet: Sequence[dict], longer_than: float) -> List[Candidate]:
     """The silences longer than `longer_than` seconds."""
     found = []
@@ -305,6 +380,36 @@ def silences(quiet: Sequence[dict], longer_than: float) -> List[Candidate]:
         if start is not None and end is not None and end - start > longer_than:
             found.append(Candidate(start=to_ms(start), end=to_ms(end)))
     return found
+
+
+# --- the picture's cuts ----------------------------------------------------------
+
+
+def snap_to_scenes(
+    candidates: Sequence[Candidate], cuts: Sequence[float], within: float
+) -> List[Candidate]:
+    """Each candidate's edges moved to the nearest scene change within
+    `within` seconds of them, so a cut does not land inside a shot; a
+    candidate left with no length, or the same as another, goes."""
+    moments = sorted(float(c) for c in cuts or [])
+    if not moments:
+        return list(candidates)
+
+    def nearest(t: float) -> float:
+        i = bisect_left(moments, t)
+        close = [m for m in moments[max(0, i - 1) : i + 1] if abs(m - t) <= within]
+        return min(close, key=lambda m: abs(m - t)) if close else t
+
+    kept: List[Candidate] = []
+    seen = set()
+    for c in candidates:
+        start, end = to_ms(nearest(c.start)), to_ms(nearest(c.end))
+        if end <= start or (start, end) in seen:
+            continue
+        seen.add((start, end))
+        c.start, c.end = start, end
+        kept.append(c)
+    return kept
 
 
 # --- score ---------------------------------------------------------------------
@@ -482,6 +587,62 @@ def _complement(
     return out
 
 
+# The longest a title is: a topic is a word or a few.
+MAX_TITLE_CHARS = 60
+
+
+def live_topic(topics: Sequence[dict], start: float, end: float) -> str:
+    """The topic with the most intensity of points within `[start, end]`, the
+    first of two that tie; '' where no topic has a point there."""
+    best, most = '', 0.0
+    for topic in topics or []:
+        weight = 0.0
+        for point in topic.get('points') or []:
+            when = _time(point.get('time'))
+            if when is not None and start <= when <= end:
+                intensity = _time(point.get('intensity'))
+                weight += 1.0 if intensity is None else intensity
+        if weight > most:
+            best, most = ' '.join(str(topic.get('name') or '').split()), weight
+    return best[:MAX_TITLE_CHARS]
+
+
+def titles(candidates: Sequence[Candidate], topics: Sequence[dict]) -> None:
+    """Each candidate titled by the topic live over it, where one is."""
+    for c in candidates:
+        found = live_topic(topics, c.start, c.end)
+        if found:
+            c.title = found
+
+
+def label_with(
+    labeller: Labeller,
+    candidates: Sequence[Candidate],
+    words: Sequence[dict],
+    categories: Sequence[str],
+    score: bool,
+) -> Optional[str]:
+    """Each candidate in which something is said sorted into one of
+    `categories`, where any are named, and scored under `label` for how well
+    it stands alone, where `score`: a question a candidate at a time. The
+    first failure ends the asking and is the note returned, so a labeller
+    that is away is asked once; None where every question was answered."""
+    for c in candidates:
+        text = said(words, c.start, c.end)
+        if not text:
+            continue
+        try:
+            if categories:
+                c.category = labeller.category(text, categories)
+            if score:
+                found = labeller.alone(text)
+                if found is not None:
+                    c.scores['label'] = found
+        except Exception as exc:  # noqa: BLE001 - whatever a model's client raises
+            return f'label: the labeller failed, so not every candidate was labelled: {exc}'
+    return None
+
+
 def _describe(candidate: Candidate, weights: Dict[str, float]) -> str:
     where = f'{timecode(candidate.start)}-{timecode(candidate.end)} of the source'
     parts = [where]
@@ -489,6 +650,8 @@ def _describe(candidate: Candidate, weights: Dict[str, float]) -> str:
         parts.append(f'chapter {candidate.chapter}')
     if candidate.title:
         parts.append(candidate.title)
+    if candidate.category:
+        parts.append(f'category {candidate.category}')
     if candidate.scores:
         parts.append(
             'scored '
@@ -577,9 +740,15 @@ def resolve(step: dict, values: dict, fields: Sequence[dict]) -> dict:
 
 
 def apply(
-    step_name: str, p: dict, state: State, source: Source, words: list, captions: list
+    step_name: str,
+    p: dict,
+    state: State,
+    source: Source,
+    words: list,
+    captions: list,
+    labeller: Optional[Labeller] = None,
 ):
-    """One step over the state."""
+    """One step over the state; `labeller` is what a `label` step asks."""
     if step_name == 'windows':
         state.candidates = windows(words, p['shortest'], p['longest'], p['every'])
     elif step_name == 'chapters':
@@ -592,6 +761,17 @@ def apply(
         )
     elif step_name == 'silences':
         state.candidates = silences(source.silences, p['longer_than'])
+    elif step_name == 'speakers':
+        state.candidates = speakers(words, p['who'], p['shortest'], p['longest'])
+    elif step_name == 'scenes':
+        if source.scenes:
+            state.candidates = snap_to_scenes(
+                state.candidates, source.scenes, p['within']
+            )
+        else:
+            state.notes.append(
+                'scenes: no scene change was measured, so no edge was moved'
+            )
     elif step_name == 'dialogue':
         dialogue(state.candidates, words)
         state.weights['dialogue'] = p['weight']
@@ -607,7 +787,32 @@ def apply(
         if note:
             state.notes.append(note)
     elif step_name == 'label':
-        state.notes.append('label: no labeller is configured, so nothing was titled')
+        if p['title']:
+            if source.topics:
+                titles(state.candidates, source.topics)
+            else:
+                state.notes.append(
+                    'label: nothing was titled: '
+                    + (source.unread or 'no topic was read over the source')
+                )
+        categories = [c.strip() for c in str(p['categories']).split(',') if c.strip()]
+        if categories or p['score']:
+            what = (
+                'categorised or scored'
+                if categories and p['score']
+                else 'categorised' if categories else 'scored'
+            )
+            if labeller is None:
+                state.notes.append(
+                    f'label: nothing was {what}: '
+                    + (source.unlabelled or 'no labeller is configured')
+                )
+            else:
+                note = label_with(
+                    labeller, state.candidates, words, categories, p['score']
+                )
+                if note:
+                    state.notes.append(note)
     elif step_name == 'top':
         count = p['count']
         if p['per_hour'] > 0:
@@ -677,6 +882,8 @@ def compose(state: State, source: Source) -> List[Draft]:
             c.scores,
         )
         if draft:
+            draft.title = c.title
+            draft.category = c.category
             drafts.append(draft)
     return drafts
 
@@ -686,14 +893,16 @@ def run(
     values: Optional[dict],
     fields: Sequence[dict],
     source: Source,
+    labeller: Optional[Labeller] = None,
 ) -> Run:
-    """The recipe's `steps`, with `values` for its `fields`, over `source`."""
+    """The recipe's `steps`, with `values` for its `fields`, over `source`;
+    `labeller`, where one is configured, for what a `label` step asks."""
     state = State()
     words = spoken(source.words)
     captions = spoken(source.captions)
     for step in steps:
         p = resolve(step, values or {}, fields)
-        apply(step['op'], p, state, source, words, captions)
+        apply(step['op'], p, state, source, words, captions, labeller)
     if not state.candidates and state.how != 'whole':
         state.notes.append('no stretch of the source was found to keep')
     drafts = compose(state, source)

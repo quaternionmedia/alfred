@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from alfred import config
 from alfred.core.routes import health
-from alfred.core.utils import audio_engine, language_engine, tasks
+from alfred.core.utils import audio_engine, labeller, language_engine, tasks
 from alfred.main import app
 from tests.unit.render_harness import OWNER, anonymous, as_user
 
@@ -45,6 +45,14 @@ class FixedLanguageEngine:
         return self.state
 
 
+class FixedLabeller:
+    def __init__(self, configured=False, ok=False, detail='none configured'):
+        self.state = labeller.LabellerStatus(configured, ok, detail)
+
+    async def get(self):
+        return self.state
+
+
 def database(up):
     async def check():
         return up
@@ -61,6 +69,7 @@ def client():
         health.get_database_check,
         health.get_audio_engine_state,
         health.get_language_engine_state,
+        health.get_labeller_state,
     ]:
         app.dependency_overrides.pop(dependency, None)
 
@@ -76,6 +85,7 @@ def answer(renderer=None, db_up=True, engine=None):
     app.dependency_overrides[health.get_language_engine_state] = lambda: (
         FixedLanguageEngine()
     )
+    app.dependency_overrides[health.get_labeller_state] = lambda: FixedLabeller()
 
 
 class TestHealthz:
@@ -103,13 +113,43 @@ class TestHealth:
                 'configured': False,
                 'ok': False,
                 'detail': 'none configured',
+                'page': None,
             },
             'language_engine': {
                 'configured': False,
                 'ok': False,
                 'detail': 'none configured',
+                'page': None,
+            },
+            'labeller': {
+                'configured': False,
+                'ok': False,
+                'detail': 'none configured',
             },
         }
+
+    def test_each_engine_s_page_is_its_address_or_the_one_set_for_browsers(
+        self, client, monkeypatch
+    ):
+        """Mutation: report the engine's address whatever ALFRED_*_PAGE says --
+        red; a browser outside a Docker network cannot open a service's name."""
+        monkeypatch.setattr(config, 'AUDIO_ENGINE_PAGE', 'http://joe:1059')
+        monkeypatch.setattr(
+            config, 'LANGUAGE_ENGINE_PAGE', 'http://me:secret@words.test:8000/?x=1'
+        )
+        answer(
+            FixedRenderer(workers=1, pending=0),
+            engine=FixedAudioEngine(configured=True, ok=True, detail=None),
+        )
+        app.dependency_overrides[health.get_language_engine_state] = lambda: (
+            FixedLanguageEngine(configured=True, ok=True, detail=None)
+        )
+        report = client.get('/health').json()
+        assert report['audio_engine']['page'] == 'http://joe:1059'
+        assert report['language_engine']['page'] == 'http://words.test:8000'
+        # Without an engine there is no page, whatever the setting says.
+        answer(FixedRenderer(workers=1, pending=0))
+        assert client.get('/health').json()['audio_engine']['page'] is None
 
     def test_no_worker_is_not_ok(self, client):
         """What the thin stack answers: renders will wait for ever."""
@@ -142,6 +182,7 @@ class TestTheAudioEngine:
             'configured': True,
             'ok': True,
             'detail': None,
+            'page': None,
         }
 
     def test_configured_and_not_answering_says_why(self, client):
