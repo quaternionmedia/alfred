@@ -312,3 +312,48 @@ class TestTheCommand:
         )
         assert done.returncode == 0, done.stderr
         assert 'up' in done.stdout and 'down' in done.stdout
+
+
+class TestAProcessOpensNoTerminal:
+    """Mutations seen red: start a process on Windows with no console at all
+    (`DETACHED_PROCESS`) -- the api's interpreter, the worker's and joe's
+    server each open a terminal; start the host run's processes with flags
+    of their own -- the api and the worker open theirs again."""
+
+    def test_on_windows_a_process_gets_a_console_that_shows_no_window(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(host.family.os, 'name', 'nt')
+        flags = host.family.detached()['creationflags']
+        assert flags & 0x08000000, 'a console with no window, which its children share'
+        assert (
+            not flags & 0x00000008
+        ), 'no console at all leaves each child to open a terminal'
+        assert (
+            flags & 0x00000200
+        ), 'a group of its own, so stopping this command leaves it running'
+
+        monkeypatch.setattr(host.family.os, 'name', 'posix')
+        assert host.family.detached() == {'start_new_session': True}
+
+    def test_the_host_runs_processes_and_joe_are_started_that_way(
+        self, monkeypatch, tmp_path
+    ):
+        started = []
+
+        def popen(argv, **options):
+            started.append(options)
+            return SimpleNamespace(pid=1)
+
+        monkeypatch.setattr(host, 'LOGS', tmp_path / 'logs')
+        monkeypatch.setattr(host.subprocess, 'Popen', popen)
+        monkeypatch.setattr(host.family, 'detached', lambda: {'as': 'detached'})
+        monkeypatch.setattr(host.family, 'tool', lambda name: name)
+
+        host.start('api', ['python'], str(tmp_path), {})
+        host.family.start_joe(
+            tmp_path, '127.0.0.1', 1059, tmp_path / 'joe.json', tmp_path / 'joe.log'
+        )
+
+        assert [options.get('as') for options in started] == ['detached', 'detached']
+        assert not any('creationflags' in options for options in started)
