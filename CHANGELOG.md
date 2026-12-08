@@ -173,6 +173,13 @@ accepted are now refused, and a production stack needs its own signing key.
   source and recipe, what was made, held, dropped, edited and rendered with
   the mean lengths, so a recipe's first values are held against what people
   keep.
+- **Where the picture cuts is measured.** otto finds where a video's
+  picture cuts from one shot to another, `GET /media/{name}/scenes` answers
+  it per file and `GET /project/{id}/scenes` over a timeline with each
+  clip's edges; a recipe's `scenes` step moves a candidate's edges to the
+  nearest cut so a draft is not cut in the middle of a shot, and its
+  `speakers` step takes each turn a speaker takes, from the speakers the
+  Transcript names, as a candidate.
 - **The cut's arithmetic has a server twin.** `alfred/core/utils/cut.py` cuts
   ranges out of a timeline, moves captions and words after the timeline
   tools and takes a span as a timeline of its own, as `website/src/ClipWindow.js`

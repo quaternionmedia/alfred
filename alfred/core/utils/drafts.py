@@ -179,6 +179,7 @@ def make_drafts(
         silences=measured.silences,
         topics=topics,
         unread=unread,
+        scenes=measured.scenes,
     )
     made_at = datetime.now(timezone.utc)
     documents = []
