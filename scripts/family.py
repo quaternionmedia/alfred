@@ -514,6 +514,19 @@ def joe_problem(title, port):
     return f'port {port} is held by {what}: move joe with ALFRED_JOE_PORT'
 
 
+def detached():
+    """What `subprocess.Popen` is handed so a process outlives this command.
+
+    On Windows the process gets a console that shows no window, and its
+    children share it. A process started with no console at all leaves each
+    child that needs one to open a terminal of its own: a virtual
+    environment's python starts the interpreter as a child, and `uv run`
+    starts what it runs as one."""
+    if os.name == 'nt':
+        return {'creationflags': 0x08000000 | 0x00000200}  # NO_WINDOW, NEW_GROUP
+    return {'start_new_session': True}
+
+
 def start_joe(path, host, port, record=None, log_path=None):
     """joe from its checkout, detached; its pid in `record` (JOE_PID unless
     named) and its output in `log_path` (the family's joe.log unless named)."""
@@ -536,18 +549,13 @@ def start_joe(path, host, port, record=None, log_path=None):
         '--port',
         str(port),
     ]
-    options = {}
-    if os.name == 'nt':
-        options['creationflags'] = 0x00000008 | 0x00000200  # DETACHED, NEW_GROUP
-    else:
-        options['start_new_session'] = True
     process = subprocess.Popen(
         argv,
         cwd=path,
         stdout=log,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
-        **options,
+        **detached(),
     )
     record.write_text(
         json.dumps({'pid': process.pid, 'port': port, 'host': host, 'path': str(path)}),

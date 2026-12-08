@@ -96,6 +96,13 @@ accepted are now refused, and a production stack needs its own signing key.
 
 ### Changed
 
+- **Open in joe, open in looksatwords.** A transcribed timeline's job line
+  offers the audio engine's own page, and the transcript's reading offers
+  the reading on the language engine's page, each in a new tab, by the id
+  the engine keeps it under; `GET /health` names each page as
+  `audio_engine.page` and `language_engine.page`, the engine's address
+  unless `ALFRED_AUDIO_ENGINE_PAGE` or `ALFRED_LANGUAGE_ENGINE_PAGE` names
+  one a browser can reach.
 - **The speakers are named by the sound.** Name speakers by the sound, in
   the Transcript panel, asks the audio engine who is speaking when and
   gives each word nobody has named the letter of the voice heard over it;
@@ -109,7 +116,20 @@ accepted are now refused, and a production stack needs its own signing key.
   `GET` and `POST /project/{id}/conversation` answer who spoke, which
   topics were live and when, and where the talk went off, which the panel
   shows and refreshes as the words change; `GET /health` reports the engine.
+- **A draft is titled by what it is about.** A recipe's `label` step names
+  each draft by the topic the language engine has live over its span, the
+  source's words read once per run and the reading kept beside the library;
+  `highlights`, `chapters`, `excerpts` and `quotes` carry the step. Without
+  an engine a draft keeps its recipe's name and the job says why.
 
+- **A recipe is edited on Sculpt.** Copy on any recipe, or Edit on one of
+  yours, opens it in the Recipes panel: its steps in order, each an
+  operation with its parameters, added, removed and moved; Check asks the
+  server whether it can run and shows a refusal beside the step it names;
+  Save as mine stores it, listed and ticked, and Delete removes one of
+  yours. `GET /recipes/operations` lists what a step may name, `POST
+  /recipes/check` checks without storing, and `DELETE /recipes/{id}` deletes
+  one of the caller's.
 - **The Sculpt stage.** A fifth stage on the rail, between Source and Edit:
   its Recipes panel runs the recipes over the open project with the knobs a
   person sets, and its Drafts panel lists what they left, each opening on
@@ -147,6 +167,12 @@ accepted are now refused, and a production stack needs its own signing key.
   than an engine takes in one upload is analysed all the same; an analysis is
   kept beside the library as well as in the api's memory.
 
+- **The recipes are measured.** A source remembers each draft dropped
+  from it as `drafts_dropped`, with what the draft carried and how long it
+  was, and `./al measured` reads every project and render and prints, per
+  source and recipe, what was made, held, dropped, edited and rendered with
+  the mean lengths, so a recipe's first values are held against what people
+  keep.
 - **The cut's arithmetic has a server twin.** `alfred/core/utils/cut.py` cuts
   ranges out of a timeline, moves captions and words after the timeline
   tools and takes a span as a timeline of its own, as `website/src/ClipWindow.js`
@@ -158,6 +184,11 @@ accepted are now refused, and a production stack needs its own signing key.
   them are all taken, and the refusal `too_many_captions` is gone. What
   bounds a project is its document, which the database refuses past its own
   size.
+- **Nor are its cues.** A source many runs of recipes have marked keeps every
+  cue, and the refusal `too_many_cues` is gone with its count. A write of
+  captions, words or cues the database would not take for the document's
+  size is refused `project_too_large`, the sentence naming the size in the
+  database's words.
 - **The timeline saves itself**, a second after it stops changing, with the
   captions and words a cut moved. There is no Save for the timeline, and the
   Transcript panel's is gone too. An indicator says Saving…, Saved, or Not
@@ -467,6 +498,24 @@ accepted are now refused, and a production stack needs its own signing key.
   is the templates alone. The **Timeline tools** panel holds the tools, the
   zoom, the render button and the save state beside the timeline, which
   takes its own panel's whole width; on a phone the tools are a row over it.
+- **The timeline tools act on the captions and the words.** In the Text
+  lane, Trim drags a caption's or a word's nearer edge, Move moves it, Slide
+  moves it with its neighbours' near edges, Dual roller moves where two
+  meet, Cut splits a caption with its text divided at its words, and Slip
+  keeps a caption in place and shows the words said under it. A word stays
+  between its neighbours; what a tool changed saves itself, and a tap still
+  seeks.
+- **The timeline tools flow to fill their panel.** As many tools to a row
+  as the Timeline tools panel holds, rather than two: in the workspace's
+  column they wrap at its width, and docked as a strip over or under the
+  timeline the tools, the zoom with its bar and the render button lie in
+  one row.
+- **What an edit shows is said as its sources said it.** A clip trimmed
+  longer, slipped, rolled, slid or added shows material its project holds
+  no words for; the editor asks `POST /project/{id}/captions/said` what the
+  draft's sources, nearest first, and the owner's other projects that play
+  the file say there, and puts the words and captions where the clip plays
+  them, saved with the timeline.
 - **The timeline's lanes** (`docs/lanes.md`): the clips are one lane of
   several on one time axis, at one scale, in one box that scrolls sideways.
   A ruler above them; under them the transcript's words and the captions

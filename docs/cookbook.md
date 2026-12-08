@@ -51,12 +51,13 @@ it loops over.
 | `editor.spec.js` | The timeline editor, with a project open. | 9 |
 | `examples.spec.js` | Each docs example (docs/examples/edl/*.json) previews on the demo media alone. | 2 |
 | `flow.spec.js` | The four-stage flow, end to end, against real data. | 16 |
-| `follow-clips.spec.js` | `followClips` (src/ClipWindow.js): captions and words follow an edit made with the timeline tools. | 12 |
+| `follow-clips.spec.js` | `followClips` (src/ClipWindow.js): captions and words follow an edit made with the timeline tools; and `revealed` and `saidOnto`, what an edit shows that the timeline held no words for, and what was said there put onto it. | 20 |
 | `health.spec.js` | Whether the stack can do its work. | 4 |
 | `journeys.spec.js` | The editor says what to do next. | 6 |
 | `lanes-arith.spec.js` | The lanes' arithmetic (src/lanes/arith.js): ticks, the view, the clips laid out, a sound's envelope over them, and a clip's effects. | 14 |
 | `lanes-fixtures.spec.js` | The Audio lane's arithmetic (src/lanes/arith.js `placed`, `silences`) over the fixtures the server's twin reads too (tests/fixtures/sound/, tests/unit/test_sound.py). | 1 |
-| `lanes.spec.js` | The timeline's lanes (src/lanes/Lanes.js): the ruler above the clips, and the words, the sound, the effects and the cues under them, at one scale. | 6 |
+| `lanes-text.spec.js` | The timeline tools on the Text lane's captions and words (src/lanes/textTools.js). | 21 |
+| `lanes.spec.js` | The timeline's lanes (src/lanes/Lanes.js): the ruler above the clips, and the words, the sound, the effects and the cues under them, at one scale. | 12 |
 | `login.spec.js` | Logging in, registering, and the links the server mails. | 14 |
 | `media.spec.js` | Media the browser fetches by itself. | 14 |
 | `navigation.spec.js` | Navigation and routing. | 8 |
@@ -71,12 +72,12 @@ it loops over.
 | `screens-guide.spec.js` | Each step of making a video, from the editor opening to the render delivered, saved as `docs/assets/screens/guide/<step>.png` for docs/guide.md. | 1 |
 | `screens-tools.spec.js` | Each timeline tool chosen and its edit made, saved as `docs/assets/screens/tools/<tool>.png` for docs/tools.md. | 8 |
 | `screens.spec.js` | The screenshots the docs open with, taken from the running app. | 10 |
-| `sculpt.spec.js` | The Sculpt stage: the recipes on offer with their knobs, the run that cuts a project into drafts, and the drafts it leaves, each a project on Edit. | 4 |
+| `sculpt.spec.js` | The Sculpt stage: the recipes on offer with their knobs, the run that cuts a project into drafts, and the drafts it leaves, each a project on Edit. | 6 |
 | `session.spec.js` | The session lifecycle: renewal, expiry, logout, and what a token is worth. | 16 |
 | `stacked.spec.js` | The phone flow: the editor's panels stacked one stage at a time. | 15 |
 | `templates.spec.js` | Template clips: adding them, and changing what they say. | 13 |
-| `timeline-tools.spec.js` | The timeline tools, by mouse and by touch. | 23 |
+| `timeline-tools.spec.js` | The timeline tools, by mouse and by touch. | 25 |
 | `tools.spec.js` | The timeline tools, and the media they act on. | 17 |
-| `transcript.spec.js` | Editing by text: words deleted from the Transcript panel cut the timeline. | 9 |
+| `transcript.spec.js` | Editing by text: words deleted from the Transcript panel cut the timeline. | 10 |
 | `views.spec.js` | The remaining top-level views. | 8 |
 | `workspace.spec.js` | The desktop workspace: the editor's panels docked with Golden Layout. | 21 |
