@@ -32,6 +32,8 @@ class DraftSource(BaseModel):
     # The spans of the source the draft took, each `[start, end]`.
     spans: List[List[float]] = []
     scores: dict = {}
+    # The category a labeller sorted it into, where asked; empty where not.
+    category: str = ''
     made_at: Optional[datetime] = None
     # The draft's timeline length as the recipe cut it, in seconds: the spans
     # less what its edits (fillers, pauses tightened) took out of them.

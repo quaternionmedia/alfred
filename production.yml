@@ -32,6 +32,9 @@ x-alfred-settings: &alfred-settings
   ALFRED_LANGUAGE_ENGINE_TIMEOUT:
   ALFRED_AUDIO_ENGINE_PAGE:
   ALFRED_LANGUAGE_ENGINE_PAGE:
+  ALFRED_LABELLER_URL:
+  ALFRED_LABELLER_MODEL:
+  ALFRED_LABELLER_TIMEOUT:
 
 # One per field of vox's EngineContract; see dev.yml.
 x-audio-engine-contract: &audio-engine-contract
