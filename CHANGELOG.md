@@ -102,7 +102,20 @@ accepted are now refused, and a production stack needs its own signing key.
   `GET` and `POST /project/{id}/conversation` answer who spoke, which
   topics were live and when, and where the talk went off, which the panel
   shows and refreshes as the words change; `GET /health` reports the engine.
+- **A draft is titled by what it is about.** A recipe's `label` step names
+  each draft by the topic the language engine has live over its span, the
+  source's words read once per run and the reading kept beside the library;
+  `highlights`, `chapters`, `excerpts` and `quotes` carry the step. Without
+  an engine a draft keeps its recipe's name and the job says why.
 
+- **A recipe is edited on Sculpt.** Copy on any recipe, or Edit on one of
+  yours, opens it in the Recipes panel: its steps in order, each an
+  operation with its parameters, added, removed and moved; Check asks the
+  server whether it can run and shows a refusal beside the step it names;
+  Save as mine stores it, listed and ticked, and Delete removes one of
+  yours. `GET /recipes/operations` lists what a step may name, `POST
+  /recipes/check` checks without storing, and `DELETE /recipes/{id}` deletes
+  one of the caller's.
 - **The Sculpt stage.** A fifth stage on the rail, between Source and Edit:
   its Recipes panel runs the recipes over the open project with the knobs a
   person sets, and its Drafts panel lists what they left, each opening on
@@ -157,6 +170,11 @@ accepted are now refused, and a production stack needs its own signing key.
   them are all taken, and the refusal `too_many_captions` is gone. What
   bounds a project is its document, which the database refuses past its own
   size.
+- **Nor are its cues.** A source many runs of recipes have marked keeps every
+  cue, and the refusal `too_many_cues` is gone with its count. A write of
+  captions, words or cues the database would not take for the document's
+  size is refused `project_too_large`, the sentence naming the size in the
+  database's words.
 - **The timeline saves itself**, a second after it stops changing, with the
   captions and words a cut moved. There is no Save for the timeline, and the
   Transcript panel's is gone too. An indicator says Saving…, Saved, or Not
