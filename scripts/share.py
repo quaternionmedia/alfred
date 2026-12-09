@@ -48,7 +48,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -293,7 +292,9 @@ def ensure_clone(state, member):
         return path
     source = source_clone(member)
     origin = git(source, 'remote', 'get-url', 'origin')
-    objects = Path(git(source, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    objects = Path(
+        git(source, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     say(f'{member.name}: cloning {origin} into {path}')
     code, output = run(
@@ -321,7 +322,15 @@ def resolve(path, ref):
     git(path, 'fetch', '--quiet', '--prune', 'origin')
     for candidate in (f'refs/remotes/origin/{ref}', ref):
         code, output = run(
-            ['git', '-C', str(path), 'rev-parse', '--verify', '--quiet', candidate + '^{commit}']
+            [
+                'git',
+                '-C',
+                str(path),
+                'rev-parse',
+                '--verify',
+                '--quiet',
+                candidate + '^{commit}',
+            ]
         )
         if code == 0 and output.strip():
             commit = output.strip()
@@ -391,7 +400,9 @@ def compose_document(manifest, state, env=None):
     image = f'{PROJECT}-api:{commit[:12]}'
     labels = {'qm.share.member': 'alfred', 'qm.share.commit': commit}
     videos = f'{posix(state / "videos")}:/app/videos'
-    fonts = f'{posix(source / "alfred" / "otto" / "fonts")}:/usr/share/fonts/truetype/otto'
+    fonts = (
+        f'{posix(source / "alfred" / "otto" / "fonts")}:/usr/share/fonts/truetype/otto'
+    )
     env_files = [posix(source / '.email'), posix(state / 'secret_key')]
     return {
         'name': PROJECT,
@@ -422,7 +433,14 @@ def compose_document(manifest, state, env=None):
                     'labels': {'org.opencontainers.image.revision': commit},
                 },
                 'image': image,
-                'command': ['uvicorn', 'alfred.main:app', '--host', '0.0.0.0', '--port', '80'],
+                'command': [
+                    'uvicorn',
+                    'alfred.main:app',
+                    '--host',
+                    '0.0.0.0',
+                    '--port',
+                    '80',
+                ],
                 'depends_on': {
                     'db': {'condition': 'service_started'},
                     'site': {'condition': 'service_completed_successfully'},
@@ -512,7 +530,9 @@ def ensure_key(state):
     path.parent.mkdir(parents=True, exist_ok=True)
     old = os.umask(0o077)
     try:
-        path.write_text(f'ALFRED_SECRET_KEY={secrets.token_hex(32)}\n', encoding='utf-8')
+        path.write_text(
+            f'ALFRED_SECRET_KEY={secrets.token_hex(32)}\n', encoding='utf-8'
+        )
     finally:
         os.umask(old)
     say(f'alfred: made {path}, the share\'s own signing key')
@@ -522,7 +542,13 @@ def ensure_key(state):
 def served_commit(container):
     """The commit a running container was started from, '' if none runs."""
     code, output = run(
-        ['docker', 'inspect', '--format', '{{index .Config.Labels "qm.share.commit"}}', container]
+        [
+            'docker',
+            'inspect',
+            '--format',
+            '{{index .Config.Labels "qm.share.commit"}}',
+            container,
+        ]
     )
     return output.strip() if code == 0 else ''
 
@@ -557,7 +583,9 @@ def stack_up(state, manifest, rebuilt):
         for address in manifest['bind']:
             title = port_holder(address, port)
             if title != '':
-                what = f'"{title}"' if title else 'something that is not an OpenAPI server'
+                what = (
+                    f'"{title}"' if title else 'something that is not an OpenAPI server'
+                )
                 raise Refused(
                     f'alfred: {address}:{port} is held by {what}; the share leaves it alone'
                 )
@@ -565,17 +593,23 @@ def stack_up(state, manifest, rebuilt):
         (Path(state) / directory).mkdir(parents=True, exist_ok=True)
     ensure_key(state)
     document = compose_document(manifest, state)
-    compose_file(state).write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
+    compose_file(state).write_text(
+        json.dumps(document, indent=2) + '\n', encoding='utf-8'
+    )
     args = ['up', '-d', '--build']
     if rebuilt:
         args.append('--renew-anon-volumes')
     say(f'alfred: docker compose -p {PROJECT} {" ".join(args)}')
     code, _ = compose(state, *args)
     if code != 0:
-        raise Refused(f'alfred: docker compose up failed; ./al share says what runs')
+        raise Refused('alfred: docker compose up failed; ./al share says what runs')
     base = f'http://{manifest["bind"][0]}:{port}'
-    if not family.wait_for(lambda: fetch(base + '/healthz')[0] == 200, STACK_WAIT, every=3):
-        raise Refused(f'alfred: {base}/healthz did not answer; docker compose -p {PROJECT} logs api says why')
+    if not family.wait_for(
+        lambda: fetch(base + '/healthz')[0] == 200, STACK_WAIT, every=3
+    ):
+        raise Refused(
+            f'alfred: {base}/healthz did not answer; docker compose -p {PROJECT} logs api says why'
+        )
     title = port_holder(manifest['bind'][0], port)
     if not member.answered(title):
         raise Refused(f'alfred: {base} answers as {title!r}, not as alfred')
@@ -631,7 +665,9 @@ def process_up(state, manifest, member, rebuilt):
         title = port_holder(host, port)
     if title != '':
         what = f'"{title}"' if title else 'something that is not an OpenAPI server'
-        raise Refused(f'{member.name}: {host}:{port} is held by {what}; the share leaves it alone')
+        raise Refused(
+            f'{member.name}: {host}:{port} is held by {what}; the share leaves it alone'
+        )
     if not tool('uv'):
         raise Refused(f'{member.name}: runs with uv, which is not on PATH')
     env = dict(os.environ)
@@ -644,7 +680,9 @@ def process_up(state, manifest, member, rebuilt):
         code, output = run([tool('uv'), *member.setup[1:]], cwd=path, env=env)
         if code != 0:
             log_path.write_text(output, encoding='utf-8')
-            raise Refused(f'{member.name}: {" ".join(member.setup)} failed; {log_path} has its output')
+            raise Refused(
+                f'{member.name}: {" ".join(member.setup)} failed; {log_path} has its output'
+            )
     options = {}
     if os.name == 'nt':
         options['creationflags'] = 0x00000008 | 0x00000200  # DETACHED, NEW_GROUP
@@ -662,10 +700,14 @@ def process_up(state, manifest, member, rebuilt):
         )
     record_path(state, member.name).parent.mkdir(parents=True, exist_ok=True)
     record_path(state, member.name).write_text(
-        json.dumps({'pid': process.pid, 'port': port, 'host': host, 'commit': entry['commit']}),
+        json.dumps(
+            {'pid': process.pid, 'port': port, 'host': host, 'commit': entry['commit']}
+        ),
         encoding='utf-8',
     )
-    say(f'{member.name}: starting {entry["commit"][:12]} on {host}:{port} (log: {log_path})')
+    say(
+        f'{member.name}: starting {entry["commit"][:12]} on {host}:{port} (log: {log_path})'
+    )
     answered = family.wait_for(
         lambda: process.poll() is not None or member.answered(port_holder(host, port)),
         PROCESS_WAIT,
@@ -728,7 +770,8 @@ def status(args, state):
             container = api_container() if docker_up() else ''
             running = served_commit(container) if container else ''
             answers = [
-                (address, port_holder(address, port_of[name])) for address in manifest['bind']
+                (address, port_holder(address, port_of[name]))
+                for address in manifest['bind']
             ]
         else:
             started = recorded(state, name)
@@ -743,9 +786,11 @@ def status(args, state):
                 f'  {name:<13} {entry.get("ref", "?")} @ {meant[:12]}  '
                 f'http://{address}:{port_of[name]}  {said}'
             )
-    say(f'state  database {shown_size(size(Path(state) / "db"))}, '
+    say(
+        f'state  database {shown_size(size(Path(state) / "db"))}, '
         f'media {shown_size(size(Path(state) / "videos"))}, '
-        f'snapshots {shown_size(size(Path(state) / "snapshots"))}')
+        f'snapshots {shown_size(size(Path(state) / "snapshots"))}'
+    )
     return worst
 
 
@@ -754,7 +799,9 @@ def status(args, state):
 
 def init(args, state):
     if manifest_path(state).exists():
-        raise Refused(f'a share is already kept at {state}; ./al share move changes what it serves')
+        raise Refused(
+            f'a share is already kept at {state}; ./al share move changes what it serves'
+        )
     refuse_every_interface(args.address)
     manifest = new_manifest(args.address)
     save(state, manifest)
@@ -794,7 +841,9 @@ def move(args, state):
 def set_env(args, state):
     manifest = load(state)
     if args.member not in manifest['members']:
-        raise Refused(f'{args.member} is not in the manifest: ./al share move {args.member}=REF first')
+        raise Refused(
+            f'{args.member} is not in the manifest: ./al share move {args.member}=REF first'
+        )
     name, sep, value = args.setting.partition('=')
     if not sep or not name:
         raise Refused(f'{args.setting!r} is not NAME=VALUE')
@@ -806,7 +855,9 @@ def set_env(args, state):
     else:
         settings.pop(name, None)
     save(state, manifest)
-    say(f'{args.member}: {name} {"set" if value else "unset"}; ./al share up starts it so')
+    say(
+        f'{args.member}: {name} {"set" if value else "unset"}; ./al share up starts it so'
+    )
     return 0
 
 
@@ -848,7 +899,9 @@ def down(args, state):
 
 def snapshot_dir(state, name):
     if not NAME.match(name):
-        raise Refused(f'{name!r} is not a snapshot name: letters, digits, dot, dash, underscore')
+        raise Refused(
+            f'{name!r} is not a snapshot name: letters, digits, dot, dash, underscore'
+        )
     return Path(state) / 'snapshots' / name
 
 
@@ -860,7 +913,9 @@ def copy_state(source, destination):
         found = Path(source) / directory
         if found.exists():
             shutil.copytree(
-                found, destination / directory, ignore=shutil.ignore_patterns('.remote-cache')
+                found,
+                destination / directory,
+                ignore=shutil.ignore_patterns('.remote-cache'),
             )
         else:
             (destination / directory).mkdir()
@@ -899,7 +954,9 @@ def snapshot(args, state):
             json.dumps(
                 {
                     'snapshot': args.name,
-                    'taken_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                    'taken_at': datetime.now(timezone.utc).strftime(
+                        '%Y-%m-%dT%H:%M:%SZ'
+                    ),
                     'manifest': manifest,
                 },
                 indent=2,
@@ -931,7 +988,9 @@ def snapshots(args, state):
             f'{name} {entry.get("commit", "")[:12]}'
             for name, entry in taken['manifest']['members'].items()
         )
-        say(f'  {path.name:<24} {taken["taken_at"]}  {shown_size(size(path)):>9}  {members}')
+        say(
+            f'  {path.name:<24} {taken["taken_at"]}  {shown_size(size(path)):>9}  {members}'
+        )
     return 0
 
 
@@ -1002,7 +1061,11 @@ def zerotier_tokens(env=None):
     env = os.environ if env is None else env
     if os.name == 'nt':
         bases = [env.get('ProgramData'), env.get('LOCALAPPDATA')]
-        return [Path(base) / 'ZeroTier' / 'One' / 'authtoken.secret' for base in bases if base]
+        return [
+            Path(base) / 'ZeroTier' / 'One' / 'authtoken.secret'
+            for base in bases
+            if base
+        ]
     if sys.platform == 'darwin':
         system = Path('/Library/Application Support/ZeroTier/One/authtoken.secret')
     else:
@@ -1028,7 +1091,9 @@ def zerotier(path, body=None):
         if status == 401:
             continue
         if status == 0:
-            raise Refused('ZeroTier One does not answer on 127.0.0.1:9993; is its service running?')
+            raise Refused(
+                'ZeroTier One does not answer on 127.0.0.1:9993; is its service running?'
+            )
         try:
             return status, json.loads(answer) if answer else {}
         except ValueError:
@@ -1058,16 +1123,22 @@ def network_create(args, state):
     except Refused:
         manifest = None
     if manifest and manifest.get('network'):
-        raise Refused(f'this share already has its network, {manifest["network"]["id"]}')
+        raise Refused(
+            f'this share already has its network, {manifest["network"]["id"]}'
+        )
     node = answered(*zerotier('/status'), 'its status')['address']
     config = {
         'name': args.name,
         'private': True,
         'v4AssignMode': {'zt': True},
-        'ipAssignmentPools': [{'ipRangeStart': NETWORK_POOL[0], 'ipRangeEnd': NETWORK_POOL[1]}],
+        'ipAssignmentPools': [
+            {'ipRangeStart': NETWORK_POOL[0], 'ipRangeEnd': NETWORK_POOL[1]}
+        ],
         'routes': [{'target': NETWORK_ROUTE, 'via': None}],
     }
-    made = answered(*zerotier(f'/controller/network/{node}______', config), 'making a network')
+    made = answered(
+        *zerotier(f'/controller/network/{node}______', config), 'making a network'
+    )
     network = made.get('id') or made.get('nwid')
     if not network:
         raise Refused('ZeroTier One made a network and did not say its id')
@@ -1083,7 +1154,8 @@ def network_create(args, state):
     joined = family.wait_for(
         lambda: any(
             address.split('/')[0] == NETWORK_HOST
-            for address in zerotier(f'/network/{network}')[1].get('assignedAddresses') or []
+            for address in zerotier(f'/network/{network}')[1].get('assignedAddresses')
+            or []
         ),
         60,
         every=2,
@@ -1098,22 +1170,36 @@ def network_create(args, state):
         ensure_key(state)
     elif NETWORK_HOST not in manifest['bind']:
         manifest['bind'].append(NETWORK_HOST)
-    manifest['network'] = {'id': network, 'controller': node, 'address': NETWORK_HOST, 'names': {}}
+    manifest['network'] = {
+        'id': network,
+        'controller': node,
+        'address': NETWORK_HOST,
+        'names': {},
+    }
     save(state, manifest)
     say(f'this host is {NETWORK_HOST} on it, and the share is published there')
-    say(f'an invited device joins {network}, then: ./al share network authorize NODE --name WHO')
+    say(
+        f'an invited device joins {network}, then: ./al share network authorize NODE --name WHO'
+    )
     return 0
 
 
 def network_status(args, state):
     network = network_of(load(state))
     say(f'network {network["id"]}, controlled by this host ({network["controller"]})')
-    listed = answered(*zerotier(f'/controller/network/{network["id"]}/member'), 'listing members')
+    listed = answered(
+        *zerotier(f'/controller/network/{network["id"]}/member'), 'listing members'
+    )
     for node in sorted(listed):
         member = answered(
-            *zerotier(f'/controller/network/{network["id"]}/member/{node}'), f'member {node}'
+            *zerotier(f'/controller/network/{network["id"]}/member/{node}'),
+            f'member {node}',
         )
-        who = 'this host' if node == network['controller'] else network['names'].get(node, '?')
+        who = (
+            'this host'
+            if node == network['controller']
+            else network['names'].get(node, '?')
+        )
         state_said = 'authorized' if member.get('authorized') else 'asking to join'
         addresses = ', '.join(member.get('ipAssignments') or []) or 'no address'
         say(f'  {node}  {state_said:<14} {addresses:<16} {who}')
@@ -1130,13 +1216,16 @@ def network_authorize(args, state, authorized=True):
         raise Refused('this host is the share; it stays on its own network')
     answered(
         *zerotier(
-            f'/controller/network/{network["id"]}/member/{node}', {'authorized': authorized}
+            f'/controller/network/{network["id"]}/member/{node}',
+            {'authorized': authorized},
         ),
         f'{"authorizing" if authorized else "revoking"} {node}',
     )
     if authorized:
         network['names'][node] = args.name
-    say(f'{node} ({network["names"].get(node, "?")}): {"authorized" if authorized else "revoked"}')
+    say(
+        f'{node} ({network["names"].get(node, "?")}): {"authorized" if authorized else "revoked"}'
+    )
     save(state, manifest)
     return 0
 
@@ -1257,41 +1346,67 @@ def account(args, state):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='./al share', description=__doc__.split('\n\n')[0])
+    parser = argparse.ArgumentParser(
+        prog='./al share', description=__doc__.split('\n\n')[0]
+    )
     commands = parser.add_subparsers(dest='command')
-    commands.add_parser('status', help='what each member serves, and whether it answers as itself')
-    made = commands.add_parser('init', help='the state directory, its key and its manifest')
-    made.add_argument('address', nargs='+', help="this host's address on the private network")
+    commands.add_parser(
+        'status', help='what each member serves, and whether it answers as itself'
+    )
+    made = commands.add_parser(
+        'init', help='the state directory, its key and its manifest'
+    )
+    made.add_argument(
+        'address', nargs='+', help="this host's address on the private network"
+    )
     made.add_argument('members', nargs='*', default=[], help='MEMBER=REF')
-    moved = commands.add_parser('move', help='members pointed at new commits, and brought up there')
+    moved = commands.add_parser(
+        'move', help='members pointed at new commits, and brought up there'
+    )
     moved.add_argument('members', nargs='+', help='MEMBER=REF')
     setting = commands.add_parser('env', help='a setting one member is started with')
     setting.add_argument('member')
     setting.add_argument('setting', help='NAME=VALUE; NAME= removes it')
-    published = commands.add_parser('bind', help='the private-network addresses alfred is published on')
+    published = commands.add_parser(
+        'bind', help='the private-network addresses alfred is published on'
+    )
     published.add_argument('address', nargs='+')
-    private = commands.add_parser('network', help="the share's own private network, on this host's controller")
+    private = commands.add_parser(
+        'network', help="the share's own private network, on this host's controller"
+    )
     actions = private.add_subparsers(dest='action')
-    created = actions.add_parser('create', help='a private network, with this host on it')
+    created = actions.add_parser(
+        'create', help='a private network, with this host on it'
+    )
     created.add_argument('--name', default='alfred-share')
     allowed = actions.add_parser('authorize', help='an invited device let in')
     allowed.add_argument('node', help="the device's ZeroTier node id")
     allowed.add_argument('--name', required=True, help='who the device is')
     revoked = actions.add_parser('revoke', help='a device shut out')
     revoked.add_argument('node')
-    invited = commands.add_parser('invite', help='the message to send a person invited to the share')
+    invited = commands.add_parser(
+        'invite', help='the message to send a person invited to the share'
+    )
     invited.add_argument('--name', help='who it greets')
     commands.add_parser('up', help='every member at its commit')
     commands.add_parser('down', help='every member stopped; the state stays')
-    taken = commands.add_parser('snapshot', help='the database, the media and the manifest, kept by name')
+    taken = commands.add_parser(
+        'snapshot', help='the database, the media and the manifest, kept by name'
+    )
     taken.add_argument('name')
     commands.add_parser('snapshots', help='every snapshot, and the space each takes')
-    back = commands.add_parser('restore', help="the share's database and media replaced by a snapshot's")
+    back = commands.add_parser(
+        'restore', help="the share's database and media replaced by a snapshot's"
+    )
     back.add_argument('name')
     back.add_argument('--yes', action='store_true')
-    made_account = commands.add_parser('account', help='an account on the share; the password is asked for')
+    made_account = commands.add_parser(
+        'account', help='an account on the share; the password is asked for'
+    )
     made_account.add_argument('email')
-    made_account.add_argument('--name', required=True, help='the first name alfred greets')
+    made_account.add_argument(
+        '--name', required=True, help='the first name alfred greets'
+    )
     made_account.add_argument('--superuser', action='store_true')
     args = parser.parse_args(argv)
     if args.command == 'init':

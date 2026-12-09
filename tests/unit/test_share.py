@@ -29,7 +29,9 @@ COMMIT = 'a' * 40
 
 def load():
     sys.path.insert(0, str(REPO / 'scripts'))
-    spec = importlib.util.spec_from_file_location('share', REPO / 'scripts' / 'share.py')
+    spec = importlib.util.spec_from_file_location(
+        'share', REPO / 'scripts' / 'share.py'
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -110,9 +112,9 @@ def test_each_container_says_which_commit_it_runs(tmp_path):
 
 
 def test_alfred_reaches_the_members_it_drives_on_their_share_ports(tmp_path):
-    settings = document(
-        manifest(members=('alfred', 'joe', 'looksatwords')), tmp_path
-    )['services']['api']['environment']
+    settings = document(manifest(members=('alfred', 'joe', 'looksatwords')), tmp_path)[
+        'services'
+    ]['api']['environment']
     assert settings['ALFRED_AUDIO_ENGINE_URL'] == 'http://host.docker.internal:10594'
     assert settings['ALFRED_LANGUAGE_ENGINE_URL'] == 'http://host.docker.internal:14142'
 
@@ -144,7 +146,10 @@ def test_every_interface_is_refused(tmp_path, address):
 
 
 def test_loopback_is_always_published_and_never_twice():
-    assert share.new_manifest(['127.0.0.1', '10.9.8.7'])['bind'] == ['127.0.0.1', '10.9.8.7']
+    assert share.new_manifest(['127.0.0.1', '10.9.8.7'])['bind'] == [
+        '127.0.0.1',
+        '10.9.8.7',
+    ]
 
 
 def test_the_share_keeps_clear_of_every_development_port():
@@ -261,7 +266,9 @@ def seeded(tmp_path, monkeypatch):
 
 
 # Mutation: copy the fetched-media cache too -- this fails.
-def test_a_snapshot_holds_the_database_the_media_and_the_manifest(tmp_path, monkeypatch):
+def test_a_snapshot_holds_the_database_the_media_and_the_manifest(
+    tmp_path, monkeypatch
+):
     state = seeded(tmp_path, monkeypatch)
     assert share.snapshot(SimpleNamespace(name='first'), state) == 0
     taken = state / 'snapshots' / 'first'
@@ -321,7 +328,11 @@ def test_a_password_goes_to_the_container_on_standard_input(tmp_path, monkeypatc
 
     monkeypatch.setattr(share, 'api_container', lambda: 'alfred-share-api-1')
     monkeypatch.setattr(share, 'compose', compose)
-    monkeypatch.setattr(sys, 'stdin', SimpleNamespace(isatty=lambda: False, readline=lambda: secret + '\n'))
+    monkeypatch.setattr(
+        sys,
+        'stdin',
+        SimpleNamespace(isatty=lambda: False, readline=lambda: secret + '\n'),
+    )
     args = SimpleNamespace(email='friend@example.org', name='Friend', superuser=False)
     assert share.account(args, tmp_path) == 0
     assert asked['stdin'] == secret + '\n'
@@ -368,7 +379,9 @@ class Controller:
 
 
 # Mutation: make the network public -- this fails.
-def test_the_network_is_private_and_this_host_is_on_it_at_its_own_address(tmp_path, monkeypatch):
+def test_the_network_is_private_and_this_host_is_on_it_at_its_own_address(
+    tmp_path, monkeypatch
+):
     controller = Controller()
     monkeypatch.setattr(share, 'zerotier', controller)
     assert share.network_create(SimpleNamespace(name='alfred-share'), tmp_path) == 0
@@ -426,7 +439,9 @@ def test_the_token_is_sent_and_never_printed(tmp_path, monkeypatch, capsys):
             return 401, b'', {}
         return 200, b'{"address": "abcdef0123"}', {}
 
-    monkeypatch.setattr(share, 'zerotier_tokens', lambda env=None: [tmp_path / 'absent', stale, current])
+    monkeypatch.setattr(
+        share, 'zerotier_tokens', lambda env=None: [tmp_path / 'absent', stale, current]
+    )
     monkeypatch.setattr(share, 'fetch', fetch)
     assert share.zerotier('/status') == (200, {'address': 'abcdef0123'})
     assert sent == ['stale-token-0000', 'current-token-1111']
@@ -441,12 +456,26 @@ def test_a_clone_at_its_default_branch_is_checked_out_all_the_same(tmp_path):
     work, _ = repository(tmp_path)
     git(work, 'push', '--quiet', 'origin', 'HEAD:refs/heads/main')
     subprocess.run(
-        ['git', '-C', str(tmp_path / 'origin.git'), 'symbolic-ref', 'HEAD', 'refs/heads/main'],
+        [
+            'git',
+            '-C',
+            str(tmp_path / 'origin.git'),
+            'symbolic-ref',
+            'HEAD',
+            'refs/heads/main',
+        ],
         check=True,
     )
     clone = tmp_path / 'share-clone'
     subprocess.run(
-        ['git', 'clone', '--quiet', '--no-checkout', str(tmp_path / 'origin.git'), str(clone)],
+        [
+            'git',
+            'clone',
+            '--quiet',
+            '--no-checkout',
+            str(tmp_path / 'origin.git'),
+            str(clone),
+        ],
         check=True,
     )
     commit = share.resolve(clone, 'main')
@@ -458,7 +487,9 @@ def test_a_clone_at_its_default_branch_is_checked_out_all_the_same(tmp_path):
 # --- what an invited person is sent, and what the share serves them ------------
 
 
-def test_an_invitation_carries_the_network_and_the_link_and_no_password(tmp_path, monkeypatch):
+def test_an_invitation_carries_the_network_and_the_link_and_no_password(
+    tmp_path, monkeypatch
+):
     controller = Controller()
     monkeypatch.setattr(share, 'zerotier', controller)
     share.network_create(SimpleNamespace(name='alfred-share'), tmp_path)
@@ -482,11 +513,15 @@ def test_the_docs_the_app_links_to_are_built_from_the_commit_and_served(tmp_path
     root = (tmp_path / 'src' / 'alfred').resolve().as_posix()
     assert f'{root}:/docs' in services['docs']['volumes']
     assert f'{root}/alfred/site:/app/dist/docs' in services['api']['volumes']
-    assert services['api']['depends_on']['docs'] == {'condition': 'service_completed_successfully'}
+    assert services['api']['depends_on']['docs'] == {
+        'condition': 'service_completed_successfully'
+    }
     assert 'ports' not in services['docs']
 
 
 # Mutation: build the docs with another image than ./al prod's -- this fails.
 def test_the_docs_are_built_with_the_image_production_uses():
     al = (REPO / 'al').read_text(encoding='utf-8')
-    assert share.DOCS_IMAGE in al, f'./al prod no longer builds the docs with {share.DOCS_IMAGE}'
+    assert (
+        share.DOCS_IMAGE in al
+    ), f'./al prod no longer builds the docs with {share.DOCS_IMAGE}'
