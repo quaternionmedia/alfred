@@ -122,6 +122,9 @@ const RenderRow = () => ({
   },
 })
 
+/** Why a render that is not rendered cannot be downloaded or delivered. */
+const notDone = r => (renderState(r) === 'failed' ? 'It failed: nothing to send' : 'Not finished yet')
+
 /** Download the file -- for every finished render, delivered or not.
  *
  * Getting the video back used to mean delivering it to `local` and then
@@ -134,7 +137,7 @@ const downloadAction = (r, done) =>
     class: 'download',
     busy: Flow.downloading === r._id,
     disabled: !done,
-    title: done ? 'Download this render' : 'Not finished yet',
+    title: done ? 'Download this render' : notDone(r),
     label: 'Download',
     busyLabel: 'Downloading…',
     onclick: () => {
@@ -169,7 +172,7 @@ const deliverAction = (r, done) =>
         // A render that has not finished has no file to send, and a button
         // that fails is worse than one that explains itself.
         disabled: !done,
-        title: done ? 'Send this render to the chosen destination' : 'Not finished yet',
+        title: done ? 'Send this render to the chosen destination' : notDone(r),
         label: 'Deliver',
         busyLabel: 'Delivering…',
         onclick: () => {
