@@ -184,7 +184,7 @@ test.describe('the tools pass their events', () => {
     )
 
     for (const control of ['start', 'back 5s', 'forward 5s', 'end']) {
-      const button = authedPage.locator(`#PlaybackTools i[title="${control}"]`)
+      const button = authedPage.locator(`#PlaybackTools [title="${control}"]`)
       await expect(button).toBeVisible()
       // Clicking must not throw; the playhead assertions live below.
       await button.click()

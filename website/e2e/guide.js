@@ -207,7 +207,7 @@ async function walk(page, { project, speech, request, token }, { shown, pause = 
   await expect.poll(() => words(page).count()).toBeLessThan(before)
   await expect.poll(() => clips(page).count()).toBeGreaterThan(4)
   // The cut saves itself, with the captions and the words it moved.
-  await expectSaved(page, { since: saves, id: 'transcript-save-state' })
+  await expectSaved(page, { since: saves })
   await pause()
 
   // Captions: the first one's text without the words cut, then a style, saved.

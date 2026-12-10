@@ -3,11 +3,13 @@ import { Edl } from './Video'
 import { Flow, current, madeFromForm } from './Stages'
 import { renderState } from './RenderStatus'
 import { Transcript } from './captions/transcript'
+import { SaveState } from './Autosave'
 
 /**
  * One line under the rail: where you are, and the next thing to do, with a
  * button to its stage and a link to the journey it is part of
- * (docs/journeys.md).
+ * (docs/journeys.md); at its end, whether the timeline is saved, so that is
+ * in view on every stage and at every size.
  */
 
 // docs/journeys.md, where each stage's part of the walk is told.
@@ -151,6 +153,7 @@ export const NextStep = {
         },
         'How?'
       ),
+      m(SaveState, { clips: Edl.edl.length }),
     ])
   },
 }

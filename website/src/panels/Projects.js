@@ -3,6 +3,7 @@ import { auth } from '../Login'
 import { TemplateEditor } from '../TemplateEditor'
 import { AsyncButton, Empty, Flow, FlowPanel, Generate } from '../Stages'
 import { requestProblem } from '../Problem'
+import { seconds } from '../lanes/arith'
 
 /**
  * Projects: the Source stage's project picker, as a panel.
@@ -296,7 +297,7 @@ const ProjectCard = () => ({
           m('span.projectmeta', [
             p.source ? m('span.projectdraft', 'draft') : null,
             m('span.projectclips', `${clips} clip${clips === 1 ? '' : 's'}`),
-            duration ? m('span.projectduration', `${duration}s`) : null,
+            duration ? m('span.projectduration', seconds(duration)) : null,
             size ? m('span.projectsize', size) : null,
             p.destination ? m('span.projectdest', `→ ${p.destination}`) : null,
           ]),
@@ -312,17 +313,19 @@ const ProjectCard = () => ({
           'button.iconaction',
           {
             title: 'Edit the template for this project',
+            'aria-label': `Edit the template for ${p.name || 'this project'}`,
             onclick: () => m.route.set('/', { project: p._id, stage: 'source' }),
           },
-          m('i.material-icons', 'edit')
+          m('i.material-icons', { 'aria-hidden': 'true' }, 'edit')
         ),
         m(
           'button.iconaction',
           {
             title: 'Create a video from this project',
+            'aria-label': `Create a video from ${p.name || 'this project'}`,
             onclick: () => m.route.set('/', { project: p._id, stage: 'render' }),
           },
-          m('i.material-icons', 'video_call')
+          m('i.material-icons', { 'aria-hidden': 'true' }, 'video_call')
         ),
       ]),
     ])

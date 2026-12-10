@@ -28,21 +28,31 @@ export function tickStep(scale, px = TICK_PX) {
   return STEPS.find(step => step * s >= px) || STEPS[STEPS.length - 1]
 }
 
+/** A length for a label: "3.0 s", "1:05". */
+export function seconds(s) {
+  const n = Number(s) || 0
+  if (n < 60) return `${n.toFixed(1)} s`
+  const whole = Math.round(n)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
 /**
- * `seconds` as a ruler labels it: `m:ss`, with the hours when there are any,
- * and tenths when `step` is under a second.
+ * `seconds` as the ruler and the transport's readout say it: `m:ss`, with the
+ * hours when there are any, tenths when `step` is under a second and
+ * hundredths when it is under a tenth.
  */
 export function timecode(seconds, step = 1) {
   const t = Math.max(0, Number(seconds) || 0)
-  const tenths = step < 1
-  const rounded = tenths ? Math.round(t * 10) / 10 : Math.round(t)
-  const whole = Math.floor(rounded)
+  const places = step >= 1 ? 0 : step >= 0.1 ? 1 : 2
+  const unit = 10 ** places
+  const units = Math.round(t * unit)
+  const whole = Math.floor(units / unit)
   const h = Math.floor(whole / 3600)
   const mn = Math.floor((whole % 3600) / 60)
   const s = whole % 60
   const pad = n => String(n).padStart(2, '0')
   const base = h ? `${h}:${pad(mn)}:${pad(s)}` : `${mn}:${pad(s)}`
-  return tenths ? `${base}.${Math.round((rounded - whole) * 10)}` : base
+  return places ? `${base}.${String(units % unit).padStart(places, '0')}` : base
 }
 
 /**

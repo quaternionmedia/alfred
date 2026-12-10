@@ -139,8 +139,8 @@ $rule: 1px solid #2e2e2e;
   padding-bottom: $gutter;
 }
 
-// The tools' panel: the tools and the zoom, then the render button and the
-// save state, a column beside the timeline.
+// The tools' panel: the tools and the zoom, then the render button, a column
+// beside the timeline.
 .toolspanel {
   display: flex;
   flex-direction: column;
@@ -151,8 +151,8 @@ $rule: 1px solid #2e2e2e;
 
 // In the workspace the panel takes whatever shape its stack is given -- a
 // column beside the timeline, a strip over or under it -- and what it holds
-// flows to fill it: the tools, the zoom, the render button and the save
-// state, as many to a row as its width holds, so a strip is one row. The
+// flows to fill it: the tools, the zoom and the render button, as many to a
+// row as its width holds, so a strip is one row. The
 // groups give their children to the panel's flow; nothing in it sticks, and
 // a panel too small for all of it scrolls. Its padding is half the gutter, so
 // one row fits a stack at the least height Golden Layout gives one.
@@ -188,17 +188,14 @@ $rule: 1px solid #2e2e2e;
   top: 0;
 }
 
-// Saved, saving, or not saved (Autosave.js).
+// Saved, saving, or not saved (Autosave.js), at the end of the line under
+// the rail.
 .savestate {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 0.2rem;
-  max-width: 6.5rem;
+  margin-left: auto;
   color: #9a9a9a;
-  font-size: 0.75rem;
-  text-align: center;
 
   .material-icons {
     font-size: 1.1rem;
@@ -304,13 +301,24 @@ $rule: 1px solid #2e2e2e;
   // A control with nothing to act on says so, rather than looking available
   // and doing nothing. The transport is disabled on an empty timeline; its
   // title carries the reason.
-  i.disabled {
+  .disabled i {
     opacity: 0.35;
     cursor: not-allowed;
 
     &:hover {
       background: none;
     }
+  }
+
+  // A control (Tools.js) is a button with none of a button's own look: the
+  // icon inside it is drawn by the rules above.
+  .control {
+    display: inline-flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
   }
 }
 
@@ -644,7 +652,7 @@ $rule: 1px solid #2e2e2e;
 
 // The playhead is the subject of this row, so the play control is the one
 // thing in it that is allowed to be larger.
-#playpause {
+#playpause i {
   font-size: 1.6rem;
 }
 

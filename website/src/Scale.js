@@ -1,6 +1,6 @@
 import m from 'mithril'
 import interact from 'interactjs'
-import { Video } from './Video'
+import { control } from './Tools'
 var state = require("./Globals").state
 
 // position will be between 0 and 1
@@ -58,27 +58,16 @@ export function ScaleBar() {
   }
 }
 
+/** Zoom by a step along the bar: out below zero, in above it. */
+const zoom = step => state.scale(logslider(Math.max(inverseLog(state.scale()) + step, 0.01)))
+
 export function Scale() {
   return {
-    view: vnode => {
-      return m('.tools.toolbar.zoombar', {style:{width: 'auto'}}, [
-        m('i.material-icons', {
-          onclick: e => {
-            let s = logslider(Math.max(inverseLog(state.scale()) - .05, .01))
-            state.scale(s)
-            console.log('zooming out', s)
-          }
-        }, 'zoom_out'),
+    view: () =>
+      m('.tools.toolbar.zoombar', { style: { width: 'auto' } }, [
+        control('zoom_out', { title: 'zoom out', onclick: () => zoom(-0.05) }),
         m(ScaleBar),
-        m('i.material-icons', {
-          onclick: e => {
-            let s = logslider(inverseLog(state.scale()) + .05)
-            state.scale(s)
-            console.log('zooming in', s)
-          }
-        }, 'zoom_in'),
-      ])
-    }
+        control('zoom_in', { title: 'zoom in', onclick: () => zoom(0.05) }),
+      ]),
   }
-
 }

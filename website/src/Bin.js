@@ -4,6 +4,7 @@ import { auth } from './Login'
 import { User } from './User'
 import { addClip, mediaClip, templateClip } from './Clips'
 import { Library } from './Library'
+import { seconds } from './lanes/arith'
 
 /**
  * The media bin: every template and media file, to drag onto the timeline or
@@ -141,14 +142,6 @@ var Bin = {
         })
       ),
     ]),
-}
-
-/** A length for a label: "3.0 s", "1:05". */
-export function seconds(s) {
-  const n = Number(s) || 0
-  if (n < 60) return `${n.toFixed(1)} s`
-  const whole = Math.round(n)
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
 /**

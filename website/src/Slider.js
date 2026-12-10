@@ -20,20 +20,6 @@ const along = event => {
 }
 
 module.exports = {
-  formatTime: (seconds) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = ((Math.floor(seconds*100) % 6000)/100).toFixed(2);
-    return [
-      h,
-      m > 9 ? m : (h ? '0' + m : m || '0'),
-      s > 9 ? s : '0' + s,
-    ].filter(a => a).join(':');
-  },
-  elapsed: (e) => {
-    let d = e.map(clip => clip[3])
-    return d.reduce((a, b) => a + b, 0)
-  },
   view: (vnode) => {
     return m('.slider#slider', {min: 1, max: Edl.duration()})
   },
