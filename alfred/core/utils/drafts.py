@@ -178,7 +178,8 @@ def make_drafts(
 ) -> Tuple[int, List[str]]:
     """Run each of `requests` (`{recipe, values}`) over `source`, insert the
     drafts into `projects`, mark the source, and return how many were made
-    and the run's notes. UnknownRecipe and RecipeError say what stopped it."""
+    and the run's notes, each recipe's own before what was not measured.
+    UnknownRecipe and RecipeError say what stopped it."""
     chosen = [
         (
             find_recipe(str(r.get('recipe')), source.get('owner'), recipes),
@@ -188,7 +189,7 @@ def make_drafts(
     ]
     clips = (source.get('edl') or {}).get('clips') or []
     measured = measures.timeline_measures(clips)
-    notes = list(measured.notes)
+    notes: List[str] = []
     topics, unread = (
         topics_of(source)
         if wants_titles([recipe for recipe, _ in chosen])
@@ -235,4 +236,4 @@ def make_drafts(
             ),
             projects,
         )
-    return len(documents), notes
+    return len(documents), notes + list(measured.notes)

@@ -3,6 +3,7 @@ import { Sculpt } from '../sculpt/store'
 import { Transcript } from '../captions/transcript'
 import { User } from '../User'
 import { AsyncButton, Empty, Flow, FlowPanel } from '../Stages'
+import { timecode } from '../lanes/arith'
 import '../styles/sculpt.scss'
 
 /**
@@ -21,26 +22,45 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const JOB_SAYS = {
   queued: () => 'Queued: the recipes are waiting for the worker…',
   running: () => 'Running the recipes over the timeline…',
-  done: job =>
-    `Done: ${plural(job.made ?? 0, 'draft')} made` +
-    (job.notes && job.notes.length ? `. ${job.notes.join(' ')}` : '.'),
+  done: job => `Done: ${plural(job.made ?? 0, 'draft')} made.`,
   failed: job => `The recipes failed: ${job.error || 'no reason was given'}`,
 }
 
-/** The open project's source, when it is a draft: `{id, name}`, else null. */
+/** Where in its source a draft lies: its first span as the ruler says it, and how many more. */
+const spanOf = spans => {
+  const [first, ...more] = spans || []
+  if (!first) return ''
+  return `${timecode(first[0], 0.1)}–${timecode(first[1], 0.1)}${more.length ? ` +${more.length}` : ''}`
+}
+
+/** A draft's name beside its source, which every one of them is named for first. */
+const nameIn = (name, source) =>
+  name && source && name.startsWith(`${source} – `) ? name.slice(source.length + 3) : name
+
+/** The recipe a draft was made by, by its label; '' once the recipe is deleted. */
+const recipeOf = made => {
+  const recipe = Sculpt.recipes.find(r => r.id === (made || {}).recipe)
+  return recipe ? recipe.label || recipe.name : ''
+}
+
+/** The open project's source, when it is a draft: `{id, name, made}`, else null. */
 const sourceOf = () => {
   const project = Flow.project()
   const from = project && project.source && project.source.project
   if (!from) return null
   const source = Flow.projects.find(p => p._id === from)
-  return { id: from, name: (source && source.name) || 'its source' }
+  const name = (source && source.name) || 'its source'
+  return { id: from, name, draft: nameIn(project.name, source && source.name), made: project.source }
 }
 
-/** A draft's way back: the project it was cut from, on Sculpt. */
+/** A draft's way back: which draft it is, and the project it was cut from, on Sculpt. */
 const SourceLine = {
   view: ({ attrs: { source, id } }) =>
     m(`p.sculptnote#${id}`, [
-      `This is a draft of ${source.name}. `,
+      `This is ${source.draft || 'a draft'}` +
+        (spanOf(source.made.spans) ? `, ${spanOf(source.made.spans)}` : ', a draft') +
+        ` of ${source.name}` +
+        (recipeOf(source.made) ? `, made by ${recipeOf(source.made)}. ` : '. '),
       m(
         'button.linklike',
         { type: 'button', onclick: () => m.route.set('/', { project: source.id, stage: 'sculpt' }) },
@@ -54,10 +74,17 @@ const JobLine = {
   view: () => {
     const job = Sculpt.job
     if (!job || !JOB_SAYS[job.state]) return null
+    // A run that made nothing is not drawn as one that did; each note has its own line.
+    const none = job.state === 'done' && !job.made
     return m(
-      'p.sculptjob#sculpt-job',
-      { class: job.state, 'data-state': job.state, role: 'status' },
-      JOB_SAYS[job.state](job)
+      '.sculptjob#sculpt-job',
+      { class: none ? 'none' : job.state, 'data-state': job.state, role: 'status' },
+      [
+        m('p', JOB_SAYS[job.state](job)),
+        job.state === 'done' && job.notes && job.notes.length
+          ? m('ul.sculptnotes', job.notes.map(note => m('li', note)))
+          : null,
+      ]
     )
   },
 }
@@ -89,7 +116,7 @@ const RecipeRow = {
             : action('edit', 'Change this recipe', 'Edit', () => Sculpt.edit(recipe, true)),
           recipe.builtin
             ? null
-            : action('delete', 'Delete this recipe; a draft it made keeps naming it', 'Delete', () =>
+            : action('delete', 'Delete this recipe; the drafts it made stay', 'Delete', () =>
                 Sculpt.remove(recipe.id)
               ),
         ]),
@@ -120,14 +147,17 @@ const RecipeRow = {
 const KINDS = ['segment', 'score', 'filter', 'edit', 'compose']
 
 /** The operations as a select's options, grouped by kind. */
-const operationOptions = () =>
+const operationOptions = chosen =>
   KINDS.map(kind => {
     const ops = Sculpt.operations.filter(o => o.kind === kind)
     return ops.length
       ? m(
           'optgroup',
           { label: kind },
-          ops.map(o => m('option', { value: o.name, title: o.about }, o.name))
+          // Chosen on the option: a select's own value is lost when the options arrive after it.
+          ops.map(o =>
+            m('option', { value: o.name, title: o.about, selected: o.name === chosen }, o.name)
+          )
         )
       : null
   })
@@ -159,10 +189,9 @@ const StepRow = {
           {
             id: `recipe-editor-step-${n}-op`,
             'aria-label': `Step ${n}'s operation`,
-            value: step.op,
             onchange: e => Sculpt.setStepOp(index, e.target.value),
           },
-          operationOptions()
+          operationOptions(step.op)
         ),
         op ? m('span.stepkind', op.kind) : null,
         m('span.stepactions', [
@@ -376,14 +405,21 @@ const RecipesPanel = {
 const DraftRow = {
   view: ({ attrs: { draft } }) => {
     const source = draft.source || {}
-    const scores = Object.entries(source.scores || {})
-      .map(([name, value]) => `${name} ${Number(value).toFixed(2)}`)
-      .join(', ')
-    const recipe = Sculpt.recipes.find(r => r.id === source.recipe)
+    const scored = Object.entries(source.scores || {})
+    const scores = scored.map(([name, value]) => `${name} ${Number(value).toFixed(2)}`).join(', ')
+    // Each score is the step of its name, so that step's own sentence says what it measures.
+    const scoresMean = scored
+      .map(([name]) => Sculpt.operation(name))
+      .filter(Boolean)
+      .map(op => `${op.name}: ${op.about}`)
+      .join('\n')
+    const recipe = recipeOf(source)
+    const span = spanOf(source.spans)
+    const name = nameIn(draft.name, (Flow.project() || {}).name) || '(unnamed)'
     return m('li.draft', { 'data-draft': draft.id }, [
       m('input.draftmark', {
         type: 'checkbox',
-        'aria-label': `Mark ${draft.name || 'this draft'} to drop`,
+        'aria-label': `Mark ${name}${span ? `, ${span}` : ''} to drop`,
         checked: Sculpt.marked.has(draft.id),
         onchange: () => Sculpt.mark(draft.id),
       }),
@@ -395,12 +431,13 @@ const DraftRow = {
           onclick: () => m.route.set('/', { project: draft.id, stage: 'edit' }),
         },
         [
-          m('span.draftname', draft.name || '(unnamed)'),
+          m('span.draftname', name),
           m('span.draftmeta', [
+            span ? m('span.draftspan', { title: 'Where in this project it lies' }, span) : null,
             draft.duration ? m('span', seconds(draft.duration)) : null,
-            recipe ? m('span', recipe.label || recipe.name) : null,
+            recipe ? m('span', recipe) : null,
             source.category ? m('span.draftcategory', source.category) : null,
-            scores ? m('span.draftscores', scores) : null,
+            scores ? m('span.draftscores', { title: scoresMean || null }, scores) : null,
           ]),
         ]
       ),
@@ -411,6 +448,7 @@ const DraftRow = {
 const DraftsPanel = {
   oninit: () => {
     Sculpt.loadRecipes()
+    Sculpt.loadOperations()
     if (User.loggedIn) Sculpt.ensure(projectId())
   },
   onupdate: () => {

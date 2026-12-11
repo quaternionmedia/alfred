@@ -322,8 +322,8 @@ class TestMakingDrafts:
         )
         assert made == 2
         assert notes == [
-            'videos/other.mp4: its motion was not measured: gone',
             untitled('highlights'),
+            'videos/other.mp4: its motion was not measured: gone',
         ]
         first, second = projects.inserted
         assert first['owner'] == 'owner@example.com'
@@ -464,8 +464,8 @@ class TestTheTask:
         assert job['made'] == 2
         assert job['recipes'] == ['chapters']
         assert job['notes'] == [
-            'videos/other.mp4: its motion was not measured: gone',
             untitled('chapters'),
+            'videos/other.mp4: its motion was not measured: gone',
         ]
         assert job['error'] is None
         assert len(projects.inserted) == 2
