@@ -116,10 +116,10 @@ def cues_for(drafts: Sequence[Tuple[ObjectId, dict, dict]]) -> List[dict]:
 
 
 def mark_source(source: dict, cues: List[dict], projects) -> None:
-    """Replace the drafts' cues on the source with `cues`, keeping every
-    other writer's."""
-    kept = [c for c in (source.get('cues') or []) if c.get('source') != CUE_SOURCE]
-    ordered = checked_cues([Cue.model_validate(c) for c in kept + cues])
+    """Add `cues` to the source's: a run's drafts are marked beside those of
+    the runs before it, and a draft's cue goes when the draft is dropped."""
+    held = source.get('cues') or []
+    ordered = checked_cues([Cue.model_validate(c) for c in held + cues])
     projects.update_one(
         {'_id': source['_id']}, {'$set': {'cues': [c.model_dump() for c in ordered]}}
     )
