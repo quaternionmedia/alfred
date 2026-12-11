@@ -250,6 +250,19 @@
     border-left: 1px solid #2e2e2e;
   }
 
+  // The row asking for a new name, or whether to delete: its question in
+  // place of the choice and the actions.
+  &.asking {
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 0.3rem 0.5rem;
+
+    .projectrename {
+      flex: 1 1 auto;
+      margin: 0;
+    }
+  }
+
   .iconaction {
     border: none;
     border-radius: 0;

@@ -105,6 +105,58 @@ test.describe('the project selector', () => {
     await expect(row.getByTitle(/create a video/i)).toBeVisible()
   })
 
+  test('a project is renamed in its row, and deleted after a confirmation', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    /**
+     * The last button of a row, **Rename or delete**, puts the project's name
+     * in a field in the row, with **Rename**, **Delete…** and **Cancel**.
+     * Delete asks first, and says the project's drafts and renders stay.
+     */
+    const headers = { Authorization: token }
+    const tag = `${test.info().project.name} ${test.info().repeatEachIndex}`
+    const created = await (
+      await request.post('/project', {
+        headers,
+        data: { name: `rename me ${tag}`, logic: {}, edl: { clips: [] } },
+      })
+    ).json()
+    const row = name => authedPage.locator('.projectrow', { hasText: name })
+    try {
+      await authedPage.goto('/#!/?stage=source')
+      // Made after the login: the list is fetched again.
+      await authedPage.reload()
+      await row(created.name).locator('.projectmore').click()
+      const field = authedPage.locator('.projectrenamename')
+      await expect(field).toHaveValue(created.name)
+      await field.fill(`renamed ${tag}`)
+      await field.press('Enter')
+      await expect(row(`renamed ${tag}`)).toBeVisible()
+      // Mutation: a rename that only redraws the row -- fails.
+      const stored = await (await request.get(`/project/${created._id}`, { headers })).json()
+      expect(stored.name).toBe(`renamed ${tag}`)
+
+      const askToDelete = async () => {
+        await row(`renamed ${tag}`).locator('.projectmore').click()
+        await authedPage.locator('.projectdeleteopen').click()
+      }
+      await askToDelete()
+      await expect(authedPage.locator('.projectdeleteconfirm')).toContainText('drafts and its renders stay')
+      // Keep leaves it.
+      await authedPage.locator('.projectdeleteno').click()
+      await expect(row(`renamed ${tag}`)).toBeVisible()
+      await askToDelete()
+      await authedPage.locator('.projectdeleteyes').click()
+      await expect(row(`renamed ${tag}`)).toHaveCount(0)
+      // Mutation: a delete that only drops the row -- fails.
+      expect((await request.get(`/project/${created._id}`, { headers })).status()).toBe(404)
+    } finally {
+      await request.delete(`/project/${created._id}`, { headers })
+    }
+  })
+
   test('the edit action stays inside the flow', async ({ authedPage }) => {
     /**
      * These used to leave for #!/editor and #!/form -- routes with no stage

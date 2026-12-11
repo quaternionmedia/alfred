@@ -1,11 +1,11 @@
-from typing import Optional
+from typing import Annotated, Optional
 
 from beanie.odm.operators.update.general import Set
 from bson import ObjectId
 from fastapi import Depends
 from fastapi_crudrouter import MotorCRUDRouter
 from otto.models import Edl
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from alfred.config import DB_NAME, DB_URL
 
@@ -32,6 +32,14 @@ class ProjectSettings(BaseModel):
 
     render_settings: Optional[RenderSettings] = None
     destination: Optional[str] = None
+
+
+class ProjectName(BaseModel):
+    """`PUT /project/{id}/name`: the name, and nothing else of the project."""
+
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
 
 
 class ProjectAPI(MotorCRUDRouter):
@@ -88,6 +96,23 @@ class ProjectAPI(MotorCRUDRouter):
             patch = settings.model_dump(exclude_none=True)
             if patch:
                 await project.set(patch)
+            return await self._as_stored(project)
+
+        @self.put('/{item_id}/name', *args, **kwargs)
+        async def renameProject(
+            item_id: str,
+            named: ProjectName,
+            user: User = Depends(current_active_user),
+        ):
+            """# Rename a project
+
+            The name, with the space around it removed: at least one
+            character, at most 200. One field, as `/settings` writes; the
+            answer is the project as stored.
+            """
+            project = await self._owned(item_id, user)
+
+            await project.set({'name': named.name})
             return await self._as_stored(project)
 
         @self.put('/{item_id}/timeline', *args, **kwargs)

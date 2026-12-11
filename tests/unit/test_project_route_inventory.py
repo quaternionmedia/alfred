@@ -27,6 +27,7 @@ INVENTORY = {
     ('GET', '/project/{item_id}'),
     ('PUT', '/project/{item_id}'),
     ('DELETE', '/project/{item_id}'),
+    ('PUT', '/project/{item_id}/name'),
     ('PUT', '/project/{item_id}/settings'),
     ('PUT', '/project/{item_id}/timeline'),
     # Captions (contract K2): routes/captions.py.
