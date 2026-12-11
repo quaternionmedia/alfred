@@ -8,8 +8,8 @@ import { Preview } from './Preview'
 import { Player } from './Player'
 import { message } from 'alertifyjs'
 import { auth } from './Login'
-import { cutAtPlayhead } from './TimelineTools'
-import { clipSeconds, roll, slide, slip, trim } from './Timing'
+import { EDITS, cutAtPlayhead } from './TimelineTools'
+import { clipSeconds } from './Timing'
 import { Draft } from './Draft'
 import { Revision } from './Revision'
 import { User } from './User'
@@ -22,31 +22,6 @@ import Bin from './Bin'
 // -- on a touch screen, usually the start of scrolling the timeline -- and
 // must not seek.
 const TAP_SLOP = 8
-
-/**
- * The edits a press on a clip can begin, by tool: each returns a gesture
- * (Timing.js), or `{refusal}` saying why it cannot begin there. `along` is
- * where on the clip the press landed, 0 at its start and 1 at its end.
- */
-const EDITS = {
-  // The clip's end follows the pointer.
-  trim: ({ index }) => trim(Edl.edl[index]),
-  // The clip's picture follows the pointer; its length and place do not move.
-  slip: ({ index }) => slip(Edl.edl[index]),
-  // The clip follows the pointer, between its neighbours.
-  slide: ({ index }) => slide(Edl.edl, index),
-  // The cut nearest the press follows the pointer: the one at this clip's
-  // start when pressed on its first half, at its end when on its second --
-  // or the only one there is, at either end of the timeline.
-  'dual roller': ({ index, along }) => {
-    const before = index - 1
-    const after = index
-    const nearest = along < 0.5 ? before : after
-    const other = nearest === before ? after : before
-    const exists = at => at >= 0 && at + 1 < Edl.edl.length
-    return roll(Edl.edl, exists(nearest) ? nearest : other)
-  },
-}
 
 // A slip changes what the viewer should show under a still playhead, so the
 // picture is kept up to date while dragging rather than on release.
