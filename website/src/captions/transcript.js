@@ -94,7 +94,7 @@ export const Transcript = {
   selection: null,
   // The captions and words moved with the timeline (a cut, an undo, a tool), not yet saved.
   changed: false,
-  // What the last cut took, or gave back: `{what, words, seconds, undone?}`.
+  // What the last cut took, or gave back: `{what, words, seconds, rewritten, dropped, undone?}`.
   last: null,
   busy: null,
   // What the last naming by the sound did: `{named, speakers}`, or an error.
@@ -281,6 +281,8 @@ export const Transcript = {
       what: `the cut of ${gone === 1 ? '1 word' : `${gone} words`}`,
       words: gone,
       seconds: result.removed,
+      rewritten: result.rewritten,
+      dropped: result.dropped,
     }
     Edl.edl = result.clips
     Captions.replace([...result.captions, ...unreadable])

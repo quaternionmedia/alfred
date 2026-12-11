@@ -128,6 +128,13 @@ const focusText = () => {
   if (text) text.focus({ preventScroll: true })
 }
 
+/** What a cut did to the captions, as sentences after the cut's own; '' when nothing. */
+const captionsTouched = ({ rewritten, dropped }) =>
+  (rewritten
+    ? ` ${plural(rewritten, 'caption')} now ${rewritten === 1 ? 'says' : 'say'} only the words left, ` +
+      'whatever was typed into them.'
+    : '') + (dropped ? ` ${plural(dropped, 'caption')} went with all the words under them.` : '')
+
 /** Cut the selection, and drop the page's text selection with it. */
 const cutSelection = () => {
   if (!Transcript.cut()) return
@@ -404,7 +411,8 @@ export const TranscriptPanel = {
                     ? `Undid a cut of ${plural(last.words, 'word')}: ` +
                       `the timeline is ${seconds(last.seconds)} longer.`
                     : `Cut ${plural(last.words, 'word')}: ` +
-                      `the timeline is ${seconds(last.seconds)} shorter.`
+                      `the timeline is ${seconds(last.seconds)} shorter.` +
+                      captionsTouched(last)
                 )
               : null,
             m(

@@ -236,7 +236,8 @@ the words it was made of, for a caption a transcription made, and the words
 said while it is shown, for one typed or imported. When an edit takes some of
 them, the caption's text is rewritten as the words it has left, in the order
 they are said, joined by spaces; a correction typed into it goes with the rest
-of its old text. When an edit takes all of them, the caption goes, even if
+of its old text, and the line under the transcript says how many captions a cut
+rewrote and how many went. When an edit takes all of them, the caption goes, even if
 some of its time is left: it would show only what was cut. A caption that
 holds no words, or loses none of them, keeps its text as it is.
 

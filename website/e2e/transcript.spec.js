@@ -243,6 +243,10 @@ test.describe('the transcript', () => {
 
       await expect(words(authedPage)).toHaveText(['One', 'two', 'five', 'six'])
       await expect(authedPage.locator('#transcript-last')).toContainText('2 s shorter')
+      // Mutation: a cut that does not count the captions it rewrote -- fails.
+      await expect(authedPage.locator('#transcript-last')).toContainText(
+        '2 captions now say only the words left'
+      )
       // End: playhead to the timeline's end.
       await authedPage.keyboard.press('End')
       await expect.poll(() => playhead(authedPage)).toBeCloseTo(4, 1)
