@@ -132,7 +132,7 @@ export const TemplateParams = () => {
   // A duration being typed: the timeline before it, for words and captions to follow once.
   let lengthening = null
   const settleLength = () => {
-    if (lengthening) Transcript.follow(lengthening.before)
+    if (lengthening) Transcript.follow(lengthening.before, 'the length typed')
     lengthening = null
   }
 

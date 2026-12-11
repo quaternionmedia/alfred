@@ -2,6 +2,7 @@ import m from 'mithril'
 import { message } from 'alertifyjs'
 import { Edl } from './Video'
 import { Player } from './Player'
+import { Transcript } from './captions/transcript'
 var state = require("./Globals").state
 
 /**
@@ -26,6 +27,7 @@ export function cutAtPlayhead() {
     message('Nothing on the timeline to cut', 3)
     return false
   }
+  const before = Transcript.snapshot()
   const second = Edl.cut(at)
   if (second < 0) {
     message('Too close to the start or end of a clip to cut there', 3)
@@ -34,6 +36,7 @@ export function cutAtPlayhead() {
   // A cut changes the list under Sortable, so the timeline is redrawn from
   // scratch rather than patched (see Edl.update).
   Edl.update()
+  Transcript.remember(before, { what: 'the split' })
   // The playhead stays at the cut, on the second half: its start exactly,
   // not `at`, which a pixel position can leave a hair short of it -- on the
   // end of the first half, where the settings shown would be the wrong clip's.
@@ -47,7 +50,12 @@ const TOOLS = [
   // `swap_horiz`: the icon font has no `swap_horizontal`. The longer name
   // drew the arrow followed by the letters "ontal", and only a fixed-width
   // box clipping them off kept that from showing.
-  { id: 'move', label: 'Move', title: 'move', icon: 'swap_horiz' },
+  {
+    id: 'move',
+    label: 'Move',
+    title: 'move: drag a clip to another place in the order, or off the timeline to remove it',
+    icon: 'swap_horiz',
+  },
   {
     id: 'cut',
     label: 'Cut',

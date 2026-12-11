@@ -81,7 +81,7 @@ export function addClip(clip, index) {
   const before = Transcript.mark()
   Edl.edl = [...Edl.edl.slice(0, at), clip, ...Edl.edl.slice(at)]
   // What follows it moves on, words and captions too.
-  Transcript.follow(before)
+  Transcript.follow(before, 'the clip added')
   Player.pause()
   Edl.jump(Edl.startOf(at))
   return at

@@ -6,6 +6,7 @@ import { cutAtPlayhead } from './TimelineTools'
 import { Library } from './Library'
 import { isSigned } from './Signed'
 import { Flow, madeFromForm } from './Stages'
+import { Transcript } from './captions/transcript'
 var state = require("./Globals").state
 
 // JSON, so structured fields (an animation's fxs) survive the query.
@@ -372,6 +373,12 @@ export var Preview = () => {
             if (e.ctrlKey || e.metaKey || e.altKey) break
             e.preventDefault()
             cutAtPlayhead()
+            break
+          // Take back the last edit, whichever panel or tool made it.
+          case 'KeyZ':
+            if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) break
+            e.preventDefault()
+            Transcript.undo()
             break
         }
       }
