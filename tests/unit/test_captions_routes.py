@@ -53,6 +53,14 @@ class FakeCaptionsStore:
         self.writes.append(copy.deepcopy(fields))
         self.projects[project_id].update(copy.deepcopy(fields))
 
+    async def save(self, project_id, fields, revision):
+        held = self.projects[project_id].get('revision') or 0
+        if revision is not None and revision != held:
+            return False
+        await self.set(project_id, fields)
+        self.projects[project_id]['revision'] = held + 1
+        return True
+
     async def sources(self, project_id, names, scope):
         """As `CaptionsStore.sources`: the draft's sources up the chain, then
         the other projects in scope that play one of `names` and hold words."""
@@ -290,6 +298,7 @@ class TestReading:
                 'font': None,
             },
             'job': None,
+            'revision': 0,
         }
 
     def test_what_is_stored(self, api):
@@ -362,6 +371,31 @@ class TestSaving:
         # Not said, and never said before: not drawn, and stored as such.
         assert stored['caption_style']['enabled'] is False
         assert body['style']['enabled'] is False
+
+    ONE = {'captions': [{'start': 1, 'end': 2, 'text': 'First'}]}
+
+    def test_a_save_naming_the_revision_it_read_moves_it_on(self, api):
+        mine = project(revision=3)
+        client, store, _ = api(OWNER, mine)
+        res = client.put(url(mine), params={'revision': 3}, json=self.ONE)
+        assert res.status_code == 200, res.text
+        assert res.json()['revision'] == 4
+        assert store.projects[mine['_id']]['revision'] == 4
+
+    def test_a_save_from_an_older_copy_is_refused_and_writes_nothing(self, api):
+        mine = project(revision=3)
+        client, store, _ = api(OWNER, mine)
+        res = client.put(url(mine), params={'revision': 2}, json=self.ONE)
+        assert res.status_code == 409, res.text
+        assert res.json()['code'] == 'project_changed'
+        assert store.writes == []
+
+    def test_a_save_naming_no_revision_overwrites(self, api):
+        mine = project(revision=3)
+        client, store, _ = api(OWNER, mine)
+        res = client.put(url(mine), json=self.ONE)
+        assert res.status_code == 200, res.text
+        assert res.json()['revision'] == 4
 
     def test_only_those_fields_are_written(self, api):
         mine = project(caption_style={'enabled': True})

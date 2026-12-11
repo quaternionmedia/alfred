@@ -75,6 +75,69 @@ test.describe('the timeline saves itself', () => {
   })
 })
 
+/**
+ * A save names the revision of the project the tab read. One made after the
+ * project was saved from another tab or device is refused, and overwrites
+ * nothing: the indicator says **Saved elsewhere**. **Load it** shows the saved
+ * timeline and offers this tab's back; **Keep mine** saves this tab's over it.
+ */
+test.describe('a project saved elsewhere since this tab opened it', () => {
+  test.use({ saves: 'real' })
+
+  const COLOUR = { type: 'template', name: 'makeColor', duration: 2, start: 0, data: { color: '#336699' } }
+  /** Another tab's save: two clips, naming no revision. */
+  const savedElsewhere = (request, token, project) =>
+    request.put(`/project/${project._id}/timeline`, {
+      headers: { Authorization: token },
+      data: { clips: [COLOUR, { ...COLOUR, start: 2 }], duration: 4 },
+    })
+
+  /** Open `project`, have it saved elsewhere, then edit it here. */
+  async function refusedHere(authedPage, request, token, project) {
+    await authedPage.goto(`/#!/?project=${project._id}&stage=edit`)
+    await expect(state(authedPage)).toHaveAttribute('data-state', 'saved')
+    expect((await savedElsewhere(request, token, project)).status()).toBe(200)
+    await addTemplate(authedPage, 'title')
+    await expect(clips(authedPage)).toHaveCount(1)
+    // Mutation: a save that names no revision -- overwrites, and this fails.
+    await expect(state(authedPage)).toHaveAttribute('data-state', 'changed', { timeout: 15000 })
+    await expect(state(authedPage)).toContainText('Saved elsewhere')
+    expect(await savedClips(request, token, project)).toBe(2)
+  }
+
+  test('is not overwritten, and Keep mine saves over it', async ({ authedPage, request, token }) => {
+    const project = await ownProject(request, token, 'elsewhere')
+    try {
+      await refusedHere(authedPage, request, token, project)
+      await authedPage.locator('#save-state-mine').click()
+      await expectSaved(authedPage)
+      await expect.poll(() => savedClips(request, token, project)).toBe(1)
+      // The tab holds the revision its own save made: the next edit saves.
+      await addTemplate(authedPage, 'title')
+      await expect.poll(() => savedClips(request, token, project)).toBe(2)
+      await expect(state(authedPage)).toHaveAttribute('data-state', 'saved')
+    } finally {
+      await request.delete(`/project/${project._id}`, { headers: { Authorization: token } })
+    }
+  })
+
+  test('Load it shows the saved timeline and offers this one back', async ({ authedPage, request, token }) => {
+    const project = await ownProject(request, token, 'elsewhere loaded')
+    try {
+      await refusedHere(authedPage, request, token, project)
+      await authedPage.locator('#save-state-theirs').click()
+      await expect(clips(authedPage)).toHaveCount(2)
+      await expect(authedPage.locator('#draft-offer')).toBeVisible()
+      await authedPage.locator('#draft-restore').click()
+      await expect(clips(authedPage)).toHaveCount(1)
+      await expectSaved(authedPage)
+      await expect.poll(() => savedClips(request, token, project)).toBe(1)
+    } finally {
+      await request.delete(`/project/${project._id}`, { headers: { Authorization: token } })
+    }
+  })
+})
+
 test.describe('a save that fails', () => {
   test.use({ saves: 'refused' })
 

@@ -11,6 +11,7 @@ import { auth } from './Login'
 import { cutAtPlayhead } from './TimelineTools'
 import { clipSeconds, roll, slide, slip, trim } from './Timing'
 import { Draft } from './Draft'
+import { Revision } from './Revision'
 import { User } from './User'
 import { Captions } from './captions/store'
 import { Transcript } from './captions/transcript'
@@ -362,6 +363,8 @@ export function OttoTimeline() {
         // timeline kept from before a reload or a new login, if it differs,
         // is offered back.
         Draft.opened(projectId, saved)
+        // What a save of it names (Revision.js).
+        Revision.read(projectId, e.revision)
         Edl.edl = saved.concat(Edl.edl)
         Edl.current = 0
         Edl.time = 0

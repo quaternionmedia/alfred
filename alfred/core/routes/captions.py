@@ -25,7 +25,7 @@ from alfred import config
 
 from ..errors import Code, Refusal, written
 from ..models.captions import RUNNING, Caption, CaptionsJob, CaptionStyle, Word
-from ..models.project import Project, as_sent
+from ..models.project import Project, as_sent, changed, unchanged_since
 from ..utils import audio_engine, measures, sound, speakers
 from ..utils.bucket import INVALID_ID, NOT_FOUND, fresh
 from ..utils.captions import (
@@ -52,7 +52,13 @@ OWNER = 'owner'
 MAX_IMPORT_CHARS = 2_000_000
 
 # The fields these routes read.
-PROJECTION = {'edl': 1, 'captions': 1, 'caption_style': 1, 'captions_job': 1}
+PROJECTION = {
+    'edl': 1,
+    'captions': 1,
+    'caption_style': 1,
+    'captions_job': 1,
+    'revision': 1,
+}
 # Words are read only by their own route: they are long, and the captions
 # route is polled during a transcription.
 WORDS = {'words': 1}
@@ -83,6 +89,8 @@ class CaptionsView(BaseModel):
     captions: List[Caption]
     style: CaptionStyle
     job: Optional[CaptionsJob] = None
+    # The project's, for a save to name (`unchanged_since`).
+    revision: int = 0
 
 
 class CaptionsUpdate(BaseModel):
@@ -179,6 +187,16 @@ class CaptionsStore:
 
     async def set(self, project_id, fields: dict) -> None:
         await self._projects().update_one({'_id': project_id}, {'$set': fields})
+
+    async def save(self, project_id, fields: dict, revision: Optional[int]) -> bool:
+        """A person's save: `fields` written and the project's `revision`
+        moved on, unless it was saved since `revision` was read. Whether it
+        was written."""
+        result = await self._projects().update_one(
+            {'_id': project_id, **unchanged_since(revision)},
+            {'$set': fields, '$inc': {'revision': 1}},
+        )
+        return bool(result.matched_count)
 
     async def sources(self, project_id, names: List[str], scope: dict) -> List[dict]:
         """Where what was said over files `names` may be read, nearest first:
@@ -278,7 +296,12 @@ def view_of(project: dict) -> CaptionsView:
         job = CaptionsJob.model_validate(
             {**job, 'updated_at': _as_utc(job.get('updated_at'))}
         )
-    return CaptionsView(captions=captions, style=style, job=job or None)
+    return CaptionsView(
+        captions=captions,
+        style=style,
+        job=job or None,
+        revision=project.get('revision') or 0,
+    )
 
 
 def words_of(project: dict) -> WordsView:
@@ -316,6 +339,7 @@ async def getProjectCaptions(
 async def saveProjectCaptions(
     item_id: str,
     update: CaptionsUpdate,
+    revision: Optional[int] = None,
     user: User = Depends(current_active_user),
     store: CaptionsStore = Depends(get_captions_store),
 ):
@@ -335,8 +359,11 @@ async def saveProjectCaptions(
     false -- a project's captions are not drawn into its renders until
     someone says they should be. Nothing counts the captions or the words:
     what bounds them is the project's document, and a write the database
-    would not take for its size is refused `project_too_large`. Answers
-    `{captions, style, job}` as stored.
+    would not take for its size is refused `project_too_large`. `revision`,
+    in the query, is the project's `revision` as the saver read it: a project
+    saved since is left as it is, and the save refused `project_changed`; a
+    save that names none overwrites. Answers `{captions, style, job,
+    revision}` as stored.
     """
     project = await owned(store, item_id, user)
     captions = checked_captions(update.captions)
@@ -349,8 +376,11 @@ async def saveProjectCaptions(
     if update.timeline is not None:
         fields['edl'] = as_sent(update.timeline)
     async with written('captions' if update.words is None else 'captions and words'):
-        await store.set(project['_id'], fields)
-    return view_of({**project, **fields})
+        if not await store.save(project['_id'], fields, revision):
+            raise changed()
+    return view_of(
+        {**project, **fields, 'revision': (project.get('revision') or 0) + 1}
+    )
 
 
 @captionsAPI.get('/project/{item_id}/captions/words', response_model=WordsView)

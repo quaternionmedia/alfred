@@ -52,6 +52,74 @@ def project(alice, make_project):
     return make_project(alice)
 
 
+class TestASaveFromAnOlderCopy:
+    """Two savers hold the same project; the second to save is refused."""
+
+    OTHER = {'clips': [PLAIN], 'duration': 2.0}
+
+    def put(self, api, account, project_id, edl, **params):
+        return api.put(
+            f'/project/{project_id}/timeline',
+            json=edl,
+            params=params,
+            headers=account.headers,
+        )
+
+    def test_is_refused_and_the_first_save_stands(self, api, alice, project):
+        held = get(api, alice, project['_id'])['revision']
+        first = self.put(api, alice, project['_id'], TIMELINE, revision=held)
+        assert first.status_code == 200, first.text
+        assert first.json()['revision'] == held + 1
+
+        second = self.put(api, alice, project['_id'], self.OTHER, revision=held)
+        assert second.status_code == 409, second.text
+        assert second.json()['code'] == 'project_changed'
+        assert get(api, alice, project['_id'])['edl'] == TIMELINE
+
+    def test_overwrites_when_it_names_no_revision(self, api, alice, project):
+        held = get(api, alice, project['_id'])['revision']
+        self.put(api, alice, project['_id'], TIMELINE, revision=held)
+        over = self.put(api, alice, project['_id'], self.OTHER)
+        assert over.status_code == 200, over.text
+        assert get(api, alice, project['_id'])['edl'] == self.OTHER
+
+    def test_a_project_stored_without_a_revision_is_at_zero(
+        self, api, alice, project, projects
+    ):
+        projects.update_one(
+            {'_id': ObjectId(project['_id'])}, {'$unset': {'revision': ''}}
+        )
+        assert (
+            self.put(api, alice, project['_id'], TIMELINE, revision=1).status_code
+            == 409
+        )
+        assert (
+            self.put(api, alice, project['_id'], TIMELINE, revision=0).status_code
+            == 200
+        )
+
+    def test_the_captions_save_is_refused_the_same_way(self, api, alice, project):
+        held = get(api, alice, project['_id'])['revision']
+        self.put(api, alice, project['_id'], TIMELINE, revision=held)
+        res = api.put(
+            f'/project/{project["_id"]}/captions',
+            json={'captions': [{'start': 0, 'end': 1, 'text': 'One'}]},
+            params={'revision': held},
+            headers=alice.headers,
+        )
+        assert res.status_code == 409, res.text
+        assert res.json()['code'] == 'project_changed'
+
+    def test_a_whole_project_update_cannot_set_the_revision(self, api, alice, project):
+        res = api.put(
+            f'/project/{project["_id"]}',
+            json={'name': 'renamed', 'logic': {}, 'revision': 40},
+            headers=alice.headers,
+        )
+        assert res.status_code == 200, res.text
+        assert get(api, alice, project['_id'])['revision'] == project['revision']
+
+
 class TestTheRoundTrip:
     def test_what_was_sent_is_what_comes_back(self, api, alice, project):
         save_timeline(api, alice, project['_id'], TIMELINE)

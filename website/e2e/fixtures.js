@@ -68,7 +68,8 @@ async function routeSaves(page, saves) {
     async route => {
       const request = route.request()
       const body = request.method() === 'PUT' ? request.postDataJSON() : null
-      const timeline = url => url.endsWith('/timeline')
+      // By its path: a save names the revision it read in the query.
+      const timeline = url => new URL(url).pathname.endsWith('/timeline')
       // A captions save is the timeline's only when it carries one.
       if (!body || (!timeline(request.url()) && !body.timeline)) return route.fallback()
       if (saves === 'refused') return route.fulfill({ status: 503, json: { detail: 'refused by the test' } })

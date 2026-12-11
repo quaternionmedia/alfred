@@ -1,6 +1,7 @@
 import m from 'mithril'
 import { auth } from '../Login'
 import { refusalCode, requestProblem } from '../Problem'
+import { Revision } from '../Revision'
 
 /**
  * A project's captions, as the editor holds them (contract K2).
@@ -245,7 +246,7 @@ export const Captions = {
     Captions.busy = 'save'
     Captions.error = null
     if (words) body.words = words
-    return auth(`/project/${projectId}/captions`, { method: 'PUT', body })
+    return Revision.save(projectId, `/project/${projectId}/captions`, body)
       .then(answer => Captions.answered(projectId, answer))
       .catch(err => {
         Captions.error = `Could not save the captions: ${requestProblem(err) || 'no answer'}`

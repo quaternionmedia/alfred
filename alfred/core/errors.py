@@ -27,6 +27,8 @@ class Code(StrEnum):
     NOT_FOUND = 'not_found'
     # A write to a project's document that the database would not take.
     PROJECT_TOO_LARGE = 'project_too_large'
+    # A save made from a copy of the project older than the one stored.
+    PROJECT_CHANGED = 'project_changed'
     # Captions, and transcribing them.
     CAPTION_FILE_UNREADABLE = 'caption_file_unreadable'
     AUDIO_ENGINE_MISSING = 'audio_engine_missing'
@@ -88,6 +90,9 @@ REFUSALS: Mapping[Code, Meaning] = {
     Code.INVALID_ID: Meaning(422, 'the id in the path is not an id'),
     Code.NOT_FOUND: Meaning(404, 'no such item, or not yours'),
     Code.PROJECT_TOO_LARGE: Meaning(413, "the project's document would be too large"),
+    Code.PROJECT_CHANGED: Meaning(
+        409, 'the project was saved since this copy was read'
+    ),
     Code.CAPTION_FILE_UNREADABLE: Meaning(422, 'the subtitle file cannot be read'),
     Code.AUDIO_ENGINE_MISSING: Meaning(503, 'no audio engine alfred can ask'),
     Code.TIMELINE_EMPTY: Meaning(422, 'no saved timeline to transcribe'),

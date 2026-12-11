@@ -2,6 +2,7 @@ import m from 'mithril'
 import { error } from 'alertifyjs'
 import { Draft } from './Draft'
 import { saveTimeline } from './Tools'
+import { Revision } from './Revision'
 import { escapeHtml, requestProblem } from './Problem'
 
 /**
@@ -93,6 +94,8 @@ export const Autosave = {
         if (project !== Autosave.project) throw e
         Autosave.state = 'failed'
         Autosave.why = why(e)
+        // Saved elsewhere since: the indicator asks which to keep, and nothing retries.
+        if (Revision.refused === project) throw e
         // Said once, then on the indicator while it retries.
         if (!Autosave.tries) error(`Could not save the timeline: ${escapeHtml(Autosave.why)}`, 6)
         const next = RETRY_MS[Autosave.tries++]
@@ -147,6 +150,16 @@ export function saveState(project, clips) {
   if (project !== Autosave.project || Autosave.state === 'saved') {
     return { state: 'saved', icon: 'cloud_done', text: 'Saved', title: 'The timeline is saved to the project' }
   }
+  if (Revision.refused === project) {
+    return {
+      state: 'changed',
+      icon: 'call_split',
+      text: 'Saved elsewhere',
+      title:
+        'This project was saved from another tab or device since this one opened it. ' +
+        'Nothing here has overwritten it.',
+    }
+  }
   if (Autosave.state === 'failed') {
     return {
       state: 'failed',
@@ -186,6 +199,31 @@ export const SaveState = {
               { type: 'button', onclick: () => Autosave.save().catch(() => {}) },
               'Retry'
             )
+          : null,
+        said.state === 'changed'
+          ? [
+              m(
+                `button.linklike#${id}-theirs`,
+                {
+                  type: 'button',
+                  title: 'Show what was saved elsewhere; the changes here are kept and offered back',
+                  onclick: () => window.location.reload(),
+                },
+                'Load it'
+              ),
+              m(
+                `button.linklike#${id}-mine`,
+                {
+                  type: 'button',
+                  title: 'Save what is on screen over what was saved elsewhere',
+                  onclick: () => {
+                    Revision.overwrite(m.route.param('project'))
+                    Autosave.save().catch(() => {})
+                  },
+                },
+                'Keep mine'
+              ),
+            ]
           : null,
       ]
     )

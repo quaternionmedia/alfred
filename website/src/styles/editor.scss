@@ -206,6 +206,7 @@ $rule: 1px solid #2e2e2e;
   }
 
   &.failed,
+  &.changed,
   &.held,
   &.unsaved {
     color: #f2aa4c;
