@@ -291,3 +291,71 @@ class TestEachSaveWritesOnlyItsOwnFields:
         after = stored(projects, project['_id'])
         assert after['destination'] == 'local'
         assert after['edl'] == TIMELINE
+
+
+class TestADroppedDraftMadeAgain:
+    """`POST /project/{id}/drafts/{draft}` against the real collection."""
+
+    def dropped(self, api, alice, project, projects):
+        save_timeline(api, alice, project['_id'], TIMELINE)
+        source = stored(projects, project['_id'])
+        draft = projects.insert_one(
+            {
+                'name': 'a draft',
+                'owner': source['owner'],
+                'logic': {},
+                'edl': {'clips': [], 'duration': 1.5},
+                'source': {
+                    'project': project['_id'],
+                    'recipe': 'highlights',
+                    'spans': [[1.0, 3.0]],
+                },
+            }
+        ).inserted_id
+        res = api.request(
+            'DELETE',
+            f'/project/{project["_id"]}/drafts',
+            json={'drafts': [str(draft)]},
+            headers=alice.headers,
+        )
+        assert res.status_code == 200, res.text
+        assert projects.find_one({'_id': draft}) is None
+        return draft
+
+    def again(self, api, account, project_id, draft):
+        return api.post(
+            f'/project/{project_id}/drafts/{draft}', headers=account.headers
+        )
+
+    def test_it_is_stored_under_its_id_and_no_longer_kept_as_dropped(
+        self, api, alice, project, projects
+    ):
+        draft = self.dropped(api, alice, project, projects)
+        res = self.again(api, alice, project['_id'], draft)
+        assert res.status_code == 201, res.text
+        made = projects.find_one({'_id': draft})
+        assert made['name'] == 'a draft'
+        assert made['edl']['duration'] == 2.0
+        assert made['source']['spans'] == [[1.0, 3.0]]
+        source = stored(projects, project['_id'])
+        assert source['drafts_dropped'] == []
+        assert [c['ref'] for c in source['cues']] == [str(draft)]
+        listed = api.get(f'/project/{project["_id"]}/drafts', headers=alice.headers)
+        assert [d['id'] for d in listed.json()['drafts']] == [str(draft)]
+        assert listed.json()['dropped'] == []
+
+    def test_a_second_asking_is_refused_and_makes_nothing(
+        self, api, alice, project, projects
+    ):
+        draft = self.dropped(api, alice, project, projects)
+        assert self.again(api, alice, project['_id'], draft).status_code == 201
+        assert self.again(api, alice, project['_id'], draft).status_code == 422
+        assert projects.count_documents({'source.project': project['_id']}) == 1
+
+    def test_another_account_s_dropped_draft_is_not_found(
+        self, api, alice, project, projects, make_account
+    ):
+        draft = self.dropped(api, alice, project, projects)
+        bob = make_account('bob')
+        assert self.again(api, bob, project['_id'], draft).status_code == 404
+        assert projects.find_one({'_id': draft}) is None

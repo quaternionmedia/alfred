@@ -115,14 +115,54 @@ def cues_for(drafts: Sequence[Tuple[ObjectId, dict, dict]]) -> List[dict]:
     return cues
 
 
+def marked(held: Sequence[dict], cues: Sequence[dict]) -> List[dict]:
+    """`cues` beside the `held` ones, in the order a project keeps its cues."""
+    ordered = checked_cues([Cue.model_validate(c) for c in [*held, *cues]])
+    return [c.model_dump() for c in ordered]
+
+
 def mark_source(source: dict, cues: List[dict], projects) -> None:
     """Add `cues` to the source's: a run's drafts are marked beside those of
     the runs before it, and a draft's cue goes when the draft is dropped."""
-    held = source.get('cues') or []
-    ordered = checked_cues([Cue.model_validate(c) for c in held + cues])
     projects.update_one(
-        {'_id': source['_id']}, {'$set': {'cues': [c.model_dump() for c in ordered]}}
+        {'_id': source['_id']},
+        {'$set': {'cues': marked(source.get('cues') or [], cues)}},
     )
+
+
+def again(source: dict, kept: dict, made_at) -> Optional[dict]:
+    """A dropped draft as a project once more, from what its source keeps of
+    it (`models.drafts.DroppedDraft`): the spans it took, cut from the source
+    as it stands, under the name and the id it had. What the recipe took out
+    inside those spans and what was edited in the draft are not kept, so
+    neither is made again. None when the source has nothing left there."""
+    spans = [[float(a), float(b)] for a, b in kept.get('spans') or []]
+    reading = sculpt.Source(
+        clips=(source.get('edl') or {}).get('clips') or [],
+        captions=source.get('captions') or [],
+        words=source.get('words') or [],
+    )
+    where = ', '.join(
+        f'{sculpt.timecode(a)}-{sculpt.timecode(b)}' for a, b in sorted(spans)
+    )
+    draft = sculpt.make_draft(
+        reading,
+        spans,
+        [],
+        1,
+        f'{where} of the source, made again after it was dropped',
+        kept.get('scores') or {},
+    )
+    if draft is None:
+        return None
+    document = draft_document(
+        source, {'name': kept.get('recipe') or ''}, kept.get('values'), draft, made_at
+    )
+    if kept.get('name'):
+        document['name'] = kept['name']
+    held = str(kept.get('id') or '')
+    document['_id'] = ObjectId(held) if ObjectId.is_valid(held) else ObjectId()
+    return document
 
 
 def topics_of(source: dict) -> Tuple[List[dict], Optional[str]]:

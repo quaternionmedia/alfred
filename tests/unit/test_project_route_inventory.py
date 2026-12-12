@@ -51,6 +51,7 @@ INVENTORY = {
     ('GET', '/project/{item_id}/drafts'),
     ('POST', '/project/{item_id}/drafts'),
     ('DELETE', '/project/{item_id}/drafts'),
+    ('POST', '/project/{item_id}/drafts/{draft_id}'),
     # What was said: routes/conversation.py.
     ('GET', '/project/{item_id}/conversation'),
     ('POST', '/project/{item_id}/conversation'),

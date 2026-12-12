@@ -445,6 +445,35 @@ const DraftRow = {
   },
 }
 
+/** What the project keeps of a dropped draft, with the button that makes it again. */
+const DroppedRow = {
+  view: ({ attrs: { kept } }) => {
+    const name = nameIn(kept.name, (Flow.project() || {}).name) || '(unnamed)'
+    const span = spanOf(kept.spans)
+    const recipe = recipeOf(kept)
+    return m('li.draft.dropped', { 'data-dropped': kept.id }, [
+      m('span.draftopen', [
+        m('span.draftname', name),
+        m('span.draftmeta', [
+          span ? m('span.draftspan', { title: 'Where in this project it lay' }, span) : null,
+          recipe ? m('span', recipe) : null,
+        ]),
+      ]),
+      m(AsyncButton, {
+        class: 'draftagain',
+        busy: Sculpt.busy === 'again',
+        disabled: Boolean(Sculpt.busy) || !span,
+        title: span
+          ? 'Cut it again from the same stretch of this project. Edits made to the draft are not brought back.'
+          : 'Nothing is kept of where it lay, so it cannot be made again',
+        label: 'Make again',
+        busyLabel: 'Making…',
+        onclick: () => Sculpt.again(kept.id),
+      }),
+    ])
+  },
+}
+
 const DraftsPanel = {
   oninit: () => {
     Sculpt.loadRecipes()
@@ -458,10 +487,30 @@ const DraftsPanel = {
     const id = projectId()
     const count = Sculpt.drafts.length
     const marked = Sculpt.marked.size
+    const dropped = [...Sculpt.dropped].reverse()
     return m('.stagepanel.sculptpanel#panel-drafts', [
       m('.panelhead', [
         m('h3', `Drafts${count ? ` (${count})` : ''}`),
-        count
+        count && Sculpt.asking && marked
+          ? m('span.mediaconfirm#drafts-drop-confirm', [
+              `Drop ${plural(marked, 'draft')}, with ${marked === 1 ? 'its cue' : 'their cues'}? `,
+              m(
+                'button#drafts-drop-yes',
+                { type: 'button', disabled: Boolean(Sculpt.busy), onclick: () => Sculpt.drop() },
+                `Drop ${marked}`
+              ),
+              m(
+                'button#drafts-drop-no',
+                {
+                  type: 'button',
+                  onclick: () => {
+                    Sculpt.asking = false
+                  },
+                },
+                'Keep'
+              ),
+            ])
+          : count
           ? m('.draftactions', [
               m(
                 'button#drafts-mark-all',
@@ -477,18 +526,20 @@ const DraftsPanel = {
                 busy: Sculpt.busy === 'drop',
                 disabled: !marked || Boolean(Sculpt.busy),
                 title: marked
-                  ? `Drop the ${plural(marked, 'ticked draft')}, and their cues on this project`
+                  ? `Drop the ${plural(marked, 'ticked draft')}, and their cues on this project. It asks first.`
                   : 'Tick the drafts to drop first',
-                label: marked ? `Drop ${marked}` : 'Drop',
+                label: marked ? `Drop ${marked}…` : 'Drop',
                 busyLabel: 'Dropping…',
-                onclick: () => Sculpt.drop(),
+                onclick: () => {
+                  Sculpt.asking = true
+                },
               }),
             ])
           : null,
       ]),
       !id ? m('p.stagehint', 'Choose a project on the Source stage to see its drafts.') : null,
       sourceOf() ? m(SourceLine, { source: sourceOf(), id: 'drafts-source' }) : null,
-      id && Sculpt.loaded && !count && !sourceOf()
+      id && Sculpt.loaded && !count && !sourceOf() && !dropped.length
         ? Empty(
             Sculpt.running()
               ? 'The recipes are running; the drafts appear here as they are made.'
@@ -506,6 +557,19 @@ const DraftsPanel = {
             'ul.draftlist',
             Sculpt.drafts.map(draft => m(DraftRow, { key: draft.id, draft }))
           )
+        : null,
+      dropped.length
+        ? m('.droppeddrafts#drafts-dropped', [
+            m('h4', `Dropped (${dropped.length})`),
+            m(
+              'p.stagehint',
+              'Make again cuts one from the same stretch of this project. Edits made to it are not brought back.'
+            ),
+            m(
+              'ul.draftlist',
+              dropped.map(kept => m(DroppedRow, { key: kept.id, kept }))
+            ),
+          ])
         : null,
     ])
   },
