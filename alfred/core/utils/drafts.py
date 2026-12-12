@@ -284,13 +284,10 @@ def make_drafts(
         except RecipeError as exc:
             raise RecipeError(f'{recipe["name"]}: {exc}') from exc
         notes.extend(f'{recipe["name"]}: {note}' for note in run.notes)
-        # Numbered on from what each label has reached, as it stood before
-        # this recipe ran: its own drafts keep their order.
-        reached = dict(used)
+        # Each label counts on its own, in the order the drafts were made.
         for draft in run.drafts:
             label = draft.title or recipe.get('label') or recipe['name']
-            draft.number += reached.get(label, 0)
-            used[label] = max(used.get(label, 0), draft.number)
+            draft.number = used[label] = used.get(label, 0) + 1
             documents.append(
                 (draft_document(source, recipe, values, draft, made_at), recipe)
             )
