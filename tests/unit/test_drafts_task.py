@@ -35,6 +35,15 @@ class FakeCollection:
                 return dict(document)
         return None
 
+    def find(self, query, projection=None):
+        [(key, value)] = query.items()
+        outer, inner = key.split('.')
+        return [
+            dict(d)
+            for d in self.documents.values()
+            if (d.get(outer) or {}).get(inner) == value
+        ]
+
     def update_one(self, query, update):
         self.updates.append(update['$set'])
         if query['_id'] in self.documents:
@@ -386,6 +395,65 @@ class TestMakingDrafts:
         assert len(ours) == 4
         assert {c['ref'] for c in ours} == {str(d['_id']) for d in projects.inserted}
         assert len(projects.inserted) == 4
+
+    def names(self, projects):
+        return [d['name'].split(' – ', 1)[-1] for d in projects.inserted]
+
+    def test_a_second_run_numbers_on_so_no_two_drafts_share_a_name(self, measured):
+        """Mutation: number every run from 1 -- the names repeat, red."""
+        mine = source()
+        projects, recipes = FakeCollection(mine), FakeCollection()
+        drafts.make_drafts(mine, [{'recipe': 'chapters'}], projects, recipes)
+        first = self.names(projects)
+        assert first == [f'Chapters {n}' for n in range(1, len(first) + 1)]
+        again = projects.documents[mine['_id']]
+        drafts.make_drafts(again, [{'recipe': 'chapters'}], projects, recipes)
+        both = self.names(projects)
+        assert both == [f'Chapters {n}' for n in range(1, 2 * len(first) + 1)]
+        # The cues are labelled as the drafts are named.
+        ours = [
+            c['label']
+            for c in projects.documents[mine['_id']]['cues']
+            if c['source'] == CUE_SOURCE
+        ]
+        assert sorted(ours) == sorted(both)
+
+    def test_one_recipe_asked_twice_in_a_run_numbers_on_too(self, measured):
+        mine = source()
+        projects, recipes = FakeCollection(mine), FakeCollection()
+        drafts.make_drafts(
+            mine, [{'recipe': 'chapters'}, {'recipe': 'chapters'}], projects, recipes
+        )
+        names = self.names(projects)
+        assert len(set(names)) == len(names) > 1
+
+    def test_a_dropped_draft_s_number_is_not_given_out_again(self, measured):
+        """Mutation: read the held drafts alone -- `Chapters 7` is made twice
+        once the dropped one is made again, red."""
+        mine = source(
+            drafts_dropped=[{'id': str(ObjectId()), 'name': 'the show – Chapters 7'}]
+        )
+        projects, recipes = FakeCollection(mine), FakeCollection()
+        drafts.make_drafts(mine, [{'recipe': 'chapters'}], projects, recipes)
+        assert self.names(projects)[0] == 'Chapters 8'
+
+    def test_another_label_s_numbers_and_another_source_s_drafts_do_not_count(
+        self, measured
+    ):
+        mine = source()
+        other = {
+            '_id': ObjectId(),
+            'name': 'elsewhere – Chapters 9',
+            'source': {'project': str(ObjectId())},
+        }
+        titled = {
+            '_id': ObjectId(),
+            'name': 'the show – Highlights 5',
+            'source': {'project': str(mine['_id'])},
+        }
+        projects, recipes = FakeCollection(mine, other, titled), FakeCollection()
+        drafts.make_drafts(mine, [{'recipe': 'chapters'}], projects, recipes)
+        assert self.names(projects)[0] == 'Chapters 1'
 
     def test_a_recipe_of_the_owner_s_by_its_id(self, measured):
         mine = source()
