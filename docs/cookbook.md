@@ -63,7 +63,7 @@ it loops over.
 | `navigation.spec.js` | Navigation and routing. | 8 |
 | `otto.spec.js` | Otto editor toolbar. | 6 |
 | `performance.spec.js` | Page-load budget. | 1 |
-| `projects.spec.js` | Choosing a project. | 13 |
+| `projects.spec.js` | Choosing a project. | 14 |
 | `recipes.spec.js` | The recipes, written to be watched. | 8 |
 | `render-api.spec.js` | What a render request may ask for, and whose renders a caller can reach. | 11 |
 | `render-pipeline.spec.js` | The whole loop, with a video at the end of it. | 8 |

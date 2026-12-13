@@ -273,9 +273,116 @@ const DraftGroup = () => {
 }
 
 /** One project, with everything known about it and everything you can do. */
-const ProjectCard = () => ({
+const ProjectCard = () => {
+  // 'rename' while the row shows its name to type and its Delete; 'delete'
+  // while it asks whether to. The name being typed.
+  let asking = null
+  let name = ''
+  let busy = false
+  let error = null
+
+  const ask = (what, p) => {
+    asking = what
+    name = p.name || ''
+    error = null
+  }
+  const failed = what => e => {
+    busy = false
+    error = `Could not ${what} the project: ${requestProblem(e) || 'no answer'}`
+    m.redraw()
+  }
+
+  const rename = p => {
+    const title = name.trim()
+    if (!title || busy) return
+    if (title === p.name) return ask(null, p)
+    busy = true
+    auth(`/project/${p._id}/name`, { method: 'PUT', body: { name: title } })
+      .then(updated => {
+        busy = false
+        asking = null
+        Flow.projects = Flow.projects.map(q => (q._id === p._id ? updated : q))
+      })
+      .catch(failed('rename'))
+  }
+
+  const remove = (p, current) => {
+    if (busy) return
+    busy = true
+    auth(`/project/${p._id}`, { method: 'DELETE' })
+      .then(() => {
+        busy = false
+        asking = null
+        Flow.projects = Flow.projects.filter(q => q._id !== p._id)
+        // The project open is gone: back to choosing one.
+        if (current === p._id) m.route.set('/', { stage: 'source' })
+      })
+      .catch(failed('delete'))
+  }
+
+  /** The row while it asks: a name to type, or a delete to confirm. */
+  const question = (p, current) =>
+    m('li.projectrow.asking', { class: p._id === current ? 'active' : '' }, [
+      asking === 'rename'
+        ? m(
+            'form.newproject.projectrename',
+            {
+              onsubmit: e => {
+                e.preventDefault()
+                rename(p)
+              },
+            },
+            [
+              m('input.projectrenamename', {
+                type: 'text',
+                'aria-label': `New name for ${p.name || 'this project'}`,
+                maxlength: 200,
+                value: name,
+                oninput: e => (name = e.target.value),
+                onkeydown: e => {
+                  if (e.key === 'Escape') ask(null, p)
+                },
+                oncreate: ({ dom }) => {
+                  dom.focus()
+                  dom.select()
+                },
+              }),
+              m(AsyncButton, {
+                type: 'submit',
+                class: 'primary projectrenamesave',
+                busy,
+                disabled: !name.trim(),
+                label: 'Rename',
+                busyLabel: 'Renaming…',
+              }),
+              m(
+                'button.projectdeleteopen',
+                {
+                  type: 'button',
+                  title: 'Delete this project; its drafts and its renders stay',
+                  onclick: () => ask('delete', p),
+                },
+                'Delete…'
+              ),
+              m('button.projectrenamecancel', { type: 'button', onclick: () => ask(null, p) }, 'Cancel'),
+            ]
+          )
+        : m('span.mediaconfirm.projectdeleteconfirm', [
+            `Delete ${p.name || 'this project'}? Its drafts and its renders stay. `,
+            m(
+              'button.projectdeleteyes',
+              { type: 'button', disabled: busy, onclick: () => remove(p, current) },
+              'Delete'
+            ),
+            m('button.projectdeleteno', { type: 'button', onclick: () => ask(null, p) }, 'Keep'),
+          ]),
+      error ? m('p.stageerror', { role: 'alert' }, error) : null,
+    ])
+
+  return {
   view: vnode => {
     const p = vnode.attrs.project
+    if (asking) return question(p, vnode.attrs.current)
     const clips = ((p.edl || {}).clips || []).length
     const duration = (p.edl || {}).duration
     const size = p.render_settings
@@ -327,10 +434,21 @@ const ProjectCard = () => ({
           },
           m('i.material-icons', { 'aria-hidden': 'true' }, 'video_call')
         ),
+        // One button for both, so a narrow panel keeps room for the name.
+        m(
+          'button.iconaction.projectmore',
+          {
+            title: 'Rename or delete this project',
+            'aria-label': `Rename or delete ${p.name || 'this project'}`,
+            onclick: () => ask('rename', p),
+          },
+          m('i.material-icons', { 'aria-hidden': 'true' }, 'more_vert')
+        ),
       ]),
     ])
   },
-})
+  }
+}
 
 /** The project picker, loading the flow's lists as the stage panel did. */
 export const Projects = FlowPanel(ProjectsPanel)

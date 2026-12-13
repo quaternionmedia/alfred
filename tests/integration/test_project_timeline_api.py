@@ -120,6 +120,35 @@ class TestASaveFromAnOlderCopy:
         assert get(api, alice, project['_id'])['revision'] == project['revision']
 
 
+class TestRenaming:
+    def rename(self, api, account, project_id, name):
+        return api.put(
+            f'/project/{project_id}/name', json={'name': name}, headers=account.headers
+        )
+
+    def test_the_name_changes_and_nothing_else_does(self, api, alice, project):
+        save_timeline(api, alice, project['_id'], TIMELINE)
+        before = get(api, alice, project['_id'])
+        res = self.rename(api, alice, project['_id'], '  The second cut  ')
+        assert res.status_code == 200, res.text
+        after = get(api, alice, project['_id'])
+        assert after == {**before, 'name': 'The second cut'}
+
+    @pytest.mark.parametrize('name', ['', '   ', 'x' * 201])
+    def test_a_name_that_is_empty_or_too_long_is_refused(
+        self, api, alice, project, name
+    ):
+        assert self.rename(api, alice, project['_id'], name).status_code == 422
+        assert get(api, alice, project['_id'])['name'] == project['name']
+
+    def test_another_account_s_project_is_not_found(
+        self, api, alice, project, make_account
+    ):
+        bob = make_account('bob')
+        assert self.rename(api, bob, project['_id'], 'mine now').status_code == 404
+        assert get(api, alice, project['_id'])['name'] == project['name']
+
+
 class TestTheRoundTrip:
     def test_what_was_sent_is_what_comes_back(self, api, alice, project):
         save_timeline(api, alice, project['_id'], TIMELINE)

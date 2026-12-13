@@ -99,6 +99,10 @@ render stays `queued`, see [When something goes wrong](#when-something-goes-wron
 
    *New project, named and ready to create.*
 
+   The last button of a project's row, **Rename or delete**, puts its name in
+   a field there, with **Rename** and **Delete…**. Delete asks first; the
+   drafts cut from the project, and its renders, stay.
+
 3. Under **Media**, choose a file to put it on the end of the timeline. A
    line under the list says where it landed. Choose the next, in the order
    they should play.
