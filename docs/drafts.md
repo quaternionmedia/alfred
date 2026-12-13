@@ -160,7 +160,9 @@ The source keeps the run as its `drafts_job`, `queued`, `running`, then
 `done` with how many were `made` and the run's `notes` (a step skipped, a
 file not measured), or `failed` with the reason; and a cue per span each
 draft took, under the source `alfred-drafts`, kind `draft`, its `ref` the
-draft's id, which the Cues lane draws. `GET /project` carries `source` and
+draft's id, which the Cues lane draws. A later run marks its drafts beside
+those of the runs before it, and a draft's cue goes when the draft is
+dropped. `GET /project` carries `source` and
 `description`, so a list groups drafts under their source.
 
 A run refuses, by code, a source with no words (`no_words`: transcribe it

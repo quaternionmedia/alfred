@@ -372,9 +372,7 @@ class TestMakingDrafts:
         assert len(cues) == 3002
         assert len([c for c in cues if c['source'] == CUE_SOURCE]) == 2
 
-    def test_a_second_run_replaces_the_drafts_cues_and_leaves_the_old_drafts(
-        self, measured
-    ):
+    def test_a_second_run_marks_its_drafts_beside_the_first_run_s(self, measured):
         mine = source()
         projects, recipes = FakeCollection(mine), FakeCollection()
         drafts.make_drafts(mine, [{'recipe': 'chapters'}], projects, recipes)
@@ -385,7 +383,8 @@ class TestMakingDrafts:
             for c in projects.documents[mine['_id']]['cues']
             if c['source'] == CUE_SOURCE
         ]
-        assert len(ours) == 2
+        assert len(ours) == 4
+        assert {c['ref'] for c in ours} == {str(d['_id']) for d in projects.inserted}
         assert len(projects.inserted) == 4
 
     def test_a_recipe_of_the_owner_s_by_its_id(self, measured):
