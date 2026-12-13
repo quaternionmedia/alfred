@@ -134,6 +134,14 @@ class TestTheReason:
         exc = OSError('MoviePy error: failed to read\nHere are the file infos:\n...')
         assert logger.failure_reason(exc) == 'OSError: MoviePy error: failed to read'
 
+    def test_a_line_that_introduces_the_next_carries_it(self):
+        exc = OSError(
+            'could not draw the title because of the following error:\n\nno font\nmore'
+        )
+        assert logger.failure_reason(exc) == (
+            'OSError: could not draw the title because of the following error: no font'
+        )
+
     def test_it_is_short(self):
         reason = logger.failure_reason(RuntimeError('x' * 5000))
         assert len(reason) <= logger.REASON_LIMIT
@@ -145,6 +153,15 @@ class TestTheReason:
         exc = OSError('MoviePy error: the file /app/videos/x.mp4 could not be found!')
         assert logger.failure_reason(exc) == (
             'OSError: MoviePy error: the file videos/x.mp4 could not be found!'
+        )
+
+    def test_a_library_path_with_the_other_separator_reads_the_same(self, monkeypatch):
+        monkeypatch.setattr(config, 'VIDEO_DIR', '/app/videos')
+        monkeypatch.setattr(logger, 'abspath', lambda path: 'C:\\app\\videos')
+        exc = OSError('the file C:\\app\\videos\\x.mp4 could not be found!')
+        assert (
+            logger.failure_reason(exc)
+            == 'OSError: the file videos/x.mp4 could not be found!'
         )
 
     def test_our_own_refusals_are_not_prefixed(self):

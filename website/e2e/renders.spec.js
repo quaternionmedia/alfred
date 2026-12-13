@@ -110,7 +110,7 @@ test.describe('the render list', () => {
 
     const FINISHED = /RENDERED|UPLOADED/i
     const wrong = rows.filter(
-      r => !FINISHED.test(r.status) && !r.delivered && (r.deliverable || !/not finished/i.test(r.why))
+      r => !FINISHED.test(r.status) && !r.delivered && (r.deliverable || !(r.status === 'failed' ? /it failed/i : /not finished/i).test(r.why))
     )
 
     expect(

@@ -36,12 +36,16 @@ def failure_reason(exc, limit=REASON_LIMIT) -> str:
     caller). Paths inside the media library are shown as the clip named them,
     `videos/<file>`, rather than as where the worker keeps them.
     """
-    lines = str(exc).strip().splitlines()
-    message = lines[0].strip() if lines else ''
+    lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+    message = lines[0] if lines else ''
+    # A first line that only introduces the next one carries it.
+    if message.endswith(':') and len(lines) > 1:
+        message = f'{message} {lines[1]}'
     if not isinstance(exc, RefusedEdl):
         message = f'{type(exc).__name__}: {message}' if message else type(exc).__name__
-    library = abspath(config.VIDEO_DIR).rstrip('/') + '/'
-    message = message.replace(library, 'videos/')
+    library = abspath(config.VIDEO_DIR).rstrip('/\\')
+    for separator in ('/', '\\'):
+        message = message.replace(library + separator, 'videos/')
     if len(message) > limit:
         message = message[: limit - 3].rstrip() + '...'
     return message
