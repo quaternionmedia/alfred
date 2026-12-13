@@ -228,7 +228,9 @@ export function retext(captions, moved, words, kept) {
 /**
  * Cut `ranges` ([start, end] pairs, any order) out of `{clips, captions, words}`.
  * Clips are placed by `start`, on any number of tracks. Pure: returns
- * `{clips, captions, words, removed, spans}`. Rules: docs/captions.md, "Editing by text".
+ * `{clips, captions, words, removed, spans, rewritten, dropped}`, the last two the
+ * count of captions whose text changed and of captions gone.
+ * Rules: docs/captions.md, "Editing by text".
  */
 export function cutRanges({ clips = [], captions = [], words = [] } = {}, ranges = []) {
   const present = (clips || []).filter(Boolean)
@@ -264,6 +266,8 @@ export function cutRanges({ clips = [], captions = [], words = [] } = {}, ranges
     words: keptWords.filter(Boolean),
     removed,
     spans,
+    rewritten: keptCaptions.filter((c, i) => c && c.text !== captions[i].text).length,
+    dropped: keptCaptions.filter(c => !c).length,
   }
 }
 
