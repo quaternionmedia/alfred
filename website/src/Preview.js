@@ -2,7 +2,7 @@ import m from 'mithril'
 import { Video, Edl } from './Video'
 import { Player } from './Player'
 import { authBlob, blobProblem, retryAfterMs } from './Download'
-import { cutAtPlayhead } from './TimelineTools'
+import { chooseTool, cutAtPlayhead, nudge, removeUnderPlayhead } from './TimelineTools'
 import { Library } from './Library'
 import { isSigned } from './Signed'
 import { Flow, madeFromForm } from './Stages'
@@ -301,6 +301,8 @@ export var Preview = () => {
   // -- `Edl.time` is a number -- so each one threw before it could do
   // anything, which is the only reason the duplication never showed.
   let onkeydown = null
+  // No modifier that makes the key a browser's or a system's shortcut.
+  const plain = e => !(e.ctrlKey || e.metaKey || e.altKey)
 
   // How the focus arrived where it is: with a pointer press, or otherwise --
   // the keyboard, or a script. Space presses a control the keyboard moved to,
@@ -352,13 +354,31 @@ export var Preview = () => {
             e.preventDefault()
             Player.toggle()
             break
+          // Five seconds; with Shift, a tenth of one.
           case 'ArrowLeft':
             e.preventDefault()
-            Player.seek(Math.max(Edl.time - 5, 0))
+            Player.seek(Math.max(Edl.time - (e.shiftKey ? 0.1 : 5), 0))
             break
           case 'ArrowRight':
             e.preventDefault()
-            Player.seek(Math.min(Edl.time + 5, Edl.duration()))
+            Player.seek(Math.min(Edl.time + (e.shiftKey ? 0.1 : 5), Edl.duration()))
+            break
+          // The chosen tool's drag on the clip under the playhead, left or right.
+          case 'KeyA':
+          case 'KeyD':
+            if (plain(e)) {
+              e.preventDefault()
+              nudge(e.code === 'KeyA' ? -1 : 1, e.shiftKey)
+            }
+            break
+          // With Move, remove the clip under the playhead. Not a key a panel
+          // took for itself: the transcript cuts its selected words with it.
+          case 'Delete':
+          case 'Backspace':
+            if (plain(e) && !e.defaultPrevented && state.tool() === 'move') {
+              e.preventDefault()
+              removeUnderPlayhead()
+            }
             break
           case 'Home':
             e.preventDefault()
@@ -367,6 +387,14 @@ export var Preview = () => {
           case 'End':
             e.preventDefault()
             Player.seek(Edl.duration())
+            break
+          default:
+            // 1 to 7 choose a tool, in the order they are laid out.
+            if (plain(e) && !e.shiftKey && /^Digit[1-7]$/.test(e.code)) {
+              e.preventDefault()
+              chooseTool(Number(e.code.slice(5)))
+              m.redraw()
+            }
             break
           // Split at the playhead, whichever tool is chosen.
           case 'KeyS':

@@ -249,8 +249,18 @@ export const Transcript = {
     const project = m.route.param('project') || null
     if (project && !Transcript.settled(project)) return
     if (before.timeline === timelinePrint() && before.words === Transcript.words) return
-    const undo = { ...before, took, after: Transcript.state() }
-    Transcript.undos = [...Transcript.undos, undo].slice(-UNDO_DEPTH)
+    const after = Transcript.state()
+    // A run of presses (`took.joins`) with nothing else between them is one edit.
+    const last = Transcript.undos[Transcript.undos.length - 1]
+    const joined =
+      took.joins &&
+      last &&
+      last.took.joins === took.joins &&
+      last.after.timeline === before.timeline &&
+      last.after.words === before.words
+    Transcript.undos = joined
+      ? [...Transcript.undos.slice(0, -1), { ...last, after }]
+      : [...Transcript.undos, { ...before, took, after }].slice(-UNDO_DEPTH)
   },
 
   /** The last edit, while nothing else has changed since it; else null. */
@@ -338,16 +348,17 @@ export const Transcript = {
 
   /**
    * An edit with the tools is done: the words and the captions follow the
-   * picture, and the edit, which `what` names, can be undone.
+   * picture, and the edit, which `what` names, can be undone. Edits with
+   * the same `joins`, one after another, are undone as one.
    */
-  follow: (mark, what = 'the last edit') => {
+  follow: (mark, what = 'the last edit', joins = null) => {
     if (!mark) return
     const after = marked()
     if (mark.project && !sameMarks(mark.clips, after)) {
       Transcript.pending.push({ project: mark.project, before: mark.clips, after })
       Transcript.catchUp()
     }
-    Transcript.remember(mark.undo, { what })
+    Transcript.remember(mark.undo, { what, joins })
   },
 
   /** Apply waiting edits once the words and the captions are here. */

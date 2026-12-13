@@ -872,6 +872,184 @@ async function toolRows(page) {
 /** Where a box's middle is, top to bottom. */
 const middle = b => b.y + b.height / 2
 
+test.describe('by keyboard', () => {
+  /**
+   * # Recipe: editing without a pointer
+   *
+   * Every tool works from the keyboard, on the clip under the playhead.
+   * **1** to **7** choose a tool, in the order they are laid out. **A** is a
+   * short drag to the left with it and **D** one to the right, a tenth of a
+   * second; with **Shift**, a second. With **Move**, A and D take the clip one
+   * place earlier or later, and **Delete** removes it. A run of presses on one
+   * clip is one edit to take back. **Shift** with the arrow keys moves the
+   * playhead a tenth of a second.
+   */
+  test.use({ viewport: ROOM })
+
+  const three = async (page, request, token) => {
+    const bars = await libraryFile(request, token, 'demo-bars')
+    const card = await libraryFile(request, token, 'demo-testcard')
+    await openMediaProject(page, request, token, {
+      clips: [media(bars, 0, 3), colour(2), media(card, 1, 4)],
+      lengths: { [basename(bars)]: 10, [basename(card)]: 10 },
+    })
+    // An edit can be taken back once the project's words and captions are in.
+    await page.waitForLoadState('networkidle')
+    return captureRenders(page)
+  }
+  const chosen = (page, tool) =>
+    expect(page.locator(`#TTools [data-tool="${tool}"]`)).toHaveAttribute('aria-pressed', 'true')
+  /** The playhead onto clip `index`, with the time tool. */
+  const playheadOn = async (page, index) => {
+    await page.keyboard.press('1')
+    const at = await onClip(page, index, 0.25)
+    await page.mouse.click(at.x, at.y)
+  }
+
+  test('trim: the end of the clip under the playhead, and one undo for the run', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    const sent = await three(authedPage, request, token)
+    await authedPage.keyboard.press('2')
+    await chosen(authedPage, 'trim')
+    for (let i = 0; i < 3; i++) await authedPage.keyboard.press('d')
+    await authedPage.keyboard.press('Shift+D')
+    // Mutation: a press that edits nothing -- fails.
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, 0, 4.3, 4.3],
+      [4.3, undefined, undefined, 2],
+      [6.3, 1, 4, 3],
+    ])
+    // Mutation: each press its own undo -- one Ctrl+Z leaves 3.3, and this fails.
+    await authedPage.keyboard.press('Control+z')
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, 0, 3, 3],
+      [3, undefined, undefined, 2],
+      [5, 1, 4, 3],
+    ])
+  })
+
+  test('slip: A shows later material, as a drag to the left does', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    const sent = await three(authedPage, request, token)
+    await authedPage.keyboard.press('5')
+    await chosen(authedPage, 'slip')
+    await authedPage.keyboard.press('Shift+A')
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, 1, 4, 3],
+      [3, undefined, undefined, 2],
+      [5, 1, 4, 3],
+    ])
+  })
+
+  test('slide: the clip under the playhead moves between its neighbours', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    const sent = await three(authedPage, request, token)
+    await playheadOn(authedPage, 1)
+    await authedPage.keyboard.press('6')
+    await chosen(authedPage, 'slide')
+    await authedPage.keyboard.press('Shift+D')
+    // The playhead went with the clip, so the next press slides it again.
+    await authedPage.keyboard.press('d')
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, 0, 4.1, 4.1],
+      [4.1, undefined, undefined, 2],
+      [6.1, 2.1, 4, 1.9],
+    ])
+  })
+
+  test('dual roller: the cut nearest the playhead, as far as both clips allow', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    const bars = await libraryFile(request, token, 'demo-bars')
+    const card = await libraryFile(request, token, 'demo-testcard')
+    await openMediaProject(authedPage, request, token, {
+      clips: [media(bars, 0, 3), media(card, 1, 4)],
+      lengths: { [basename(bars)]: 10, [basename(card)]: 10 },
+    })
+    const sent = await captureRenders(authedPage)
+    await authedPage.keyboard.press('7')
+    await chosen(authedPage, 'dual roller')
+    await authedPage.keyboard.press('Shift+A')
+    // The playhead is on the cut; the card starts at 0 in its file now.
+    await expect.poll(() => seconds(authedPage)).toBeCloseTo(2, 1)
+    await authedPage.keyboard.press('a')
+    await expect(
+      authedPage.locator('.ajs-message').filter({ hasText: /No further left/ }).first()
+    ).toBeVisible()
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, 0, 2, 2],
+      [2, 0, 4, 4],
+    ])
+  })
+
+  test('move: A and D reorder the clip under the playhead, and Delete removes it', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    const sent = await three(authedPage, request, token)
+    await authedPage.keyboard.press('3')
+    await chosen(authedPage, 'move')
+    await authedPage.keyboard.press('d')
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, undefined, undefined, 2],
+      [2, 0, 3, 3],
+      [5, 1, 4, 3],
+    ])
+    await authedPage.keyboard.press('a')
+    await authedPage.keyboard.press('a')
+    await expect(
+      authedPage.locator('.ajs-message').filter({ hasText: /already first/ }).first()
+    ).toBeVisible()
+    await authedPage.keyboard.press('Delete')
+    await expect(authedPage.locator('#timeline .clip')).toHaveCount(2)
+    expectTimings(await sentTimeline(authedPage, sent), [
+      [0, undefined, undefined, 2],
+      [2, 1, 4, 3],
+    ])
+    await authedPage.keyboard.press('Control+z')
+    await expect(authedPage.locator('#timeline .clip')).toHaveCount(3)
+  })
+
+  test('with Time chosen, A says which tools it works with, and Delete removes nothing', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    await three(authedPage, request, token)
+    await authedPage.keyboard.press('a')
+    await expect(
+      authedPage.locator('.ajs-message').filter({ hasText: /Choose Trim, Move/ }).first()
+    ).toBeVisible()
+    await authedPage.keyboard.press('Delete')
+    await expect(authedPage.locator('#timeline .clip')).toHaveCount(3)
+  })
+
+  test('Shift with an arrow key moves the playhead a tenth of a second', async ({
+    authedPage,
+    request,
+    token,
+  }) => {
+    await three(authedPage, request, token)
+    const read = () => authedPage.evaluate(() => document.querySelector('.timecode').innerText)
+    const before = await read()
+    for (let i = 0; i < 10; i++) await authedPage.keyboard.press('Shift+ArrowRight')
+    await expect.poll(() => seconds(authedPage)).toBeCloseTo(1, 1)
+    expect(await read()).not.toBe(before)
+  })
+})
+
 test.describe('the tools panel', () => {
   test.beforeEach(async () => {
     test.skip(
