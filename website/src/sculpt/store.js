@@ -8,8 +8,9 @@ import { Transcript } from '../captions/transcript'
 /**
  * The Sculpt stage's state: the recipes on offer (`GET /recipes`), which are
  * chosen and with what values, the open project's drafts and the run that
- * makes them (`GET`, `POST` and `DELETE /project/{id}/drafts`). Rules:
- * docs/drafts.md.
+ * makes them (`GET`, `POST` and `DELETE /project/{id}/drafts`), and what the
+ * project keeps of each draft dropped from it, any of which is made again
+ * (`POST /project/{id}/drafts/{draft}`). Rules: docs/drafts.md.
  *
  * A run is the worker's, so the job is read again every couple of seconds
  * while it is queued or running; when it is done the project list and the
@@ -37,11 +38,14 @@ export const Sculpt = {
   drafts: [],
   loaded: false,
   error: null,
-  // Which request is in flight: 'run' or 'drop'.
+  // What the project keeps of each draft dropped from it, oldest first.
+  dropped: [],
+  // Which request is in flight: 'run', 'drop' or 'again'.
   busy: null,
   timer: null,
-  // The drafts ticked to drop, by id.
+  // The drafts ticked to drop, by id, and whether Drop is asking to be confirmed.
   marked: new Set(),
+  asking: false,
 
   // The operations a step may name (`GET /recipes/operations`).
   operations: [],
@@ -83,10 +87,12 @@ export const Sculpt = {
       projectId: null,
       job: null,
       drafts: [],
+      dropped: [],
       loaded: false,
       error: null,
       busy: null,
       marked: new Set(),
+      asking: false,
     })
   },
 
@@ -103,6 +109,7 @@ export const Sculpt = {
         const was = Sculpt.job && Sculpt.job.state
         Sculpt.job = (answer && answer.job) || null
         Sculpt.drafts = (answer && answer.drafts) || []
+        Sculpt.dropped = (answer && answer.dropped) || []
         Sculpt.loaded = true
         Sculpt.error = null
         // A run that has just finished changed the project list and the cues.
@@ -200,14 +207,17 @@ export const Sculpt = {
       })
   },
 
+  // A change to what is ticked withdraws a Drop that was asking.
   mark: id => {
     if (Sculpt.marked.has(id)) Sculpt.marked.delete(id)
     else Sculpt.marked.add(id)
+    Sculpt.asking = false
   },
 
   markAll: () => {
     if (Sculpt.marked.size === Sculpt.drafts.length) Sculpt.marked = new Set()
     else Sculpt.marked = new Set(Sculpt.drafts.map(d => d.id))
+    Sculpt.asking = false
   },
 
   // --- editing a recipe -------------------------------------------------------
@@ -403,6 +413,7 @@ export const Sculpt = {
     const drafts = [...Sculpt.marked]
     if (!projectId || !drafts.length || Sculpt.busy) return Promise.resolve()
     Sculpt.busy = 'drop'
+    Sculpt.asking = false
     Sculpt.error = null
     return auth(`/project/${projectId}/drafts`, { method: 'DELETE', body: { drafts } })
       .then(() => {
@@ -415,6 +426,29 @@ export const Sculpt = {
       .catch(err => {
         if (Sculpt.projectId !== projectId) return
         Sculpt.error = `Could not drop the drafts: ${requestProblem(err) || 'no answer'}`
+      })
+      .then(() => {
+        if (Sculpt.projectId === projectId) Sculpt.busy = null
+        m.redraw()
+      })
+  },
+
+  /** Make the dropped draft `id` a project again, from what the source keeps of it. */
+  again: id => {
+    const projectId = Sculpt.projectId
+    if (!projectId || Sculpt.busy) return Promise.resolve()
+    Sculpt.busy = 'again'
+    Sculpt.error = null
+    return auth(`/project/${projectId}/drafts/${id}`, { method: 'POST' })
+      .then(() => {
+        if (Sculpt.projectId !== projectId) return
+        Flow.load({ force: true })
+        if (Cues.projectId === projectId) Cues.load(projectId)
+        return Sculpt.read(projectId, false)
+      })
+      .catch(err => {
+        if (Sculpt.projectId !== projectId) return
+        Sculpt.error = `Could not make the draft again: ${requestProblem(err) || 'no answer'}`
       })
       .then(() => {
         if (Sculpt.projectId === projectId) Sculpt.busy = null

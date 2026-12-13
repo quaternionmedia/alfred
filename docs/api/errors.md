@@ -45,7 +45,7 @@ A request alfred refuses answers with an HTTP status and a JSON body. When alfre
 | `no_words` | 422 | the project has no words to cut by, to read, or to name: transcribe its timeline first | `POST /project/{id}/drafts`, `GET /project/{id}/conversation`, `POST /project/{id}/captions/speakers` |
 | `drafts_running` | 409 | recipes are running over this project; `GET /project/{id}/drafts` follows the job | `POST /project/{id}/drafts` |
 | `drafts_not_queued` | 503 | the broker would not take the run; the project's job is recorded `failed` with the reason | `POST /project/{id}/drafts` |
-| `not_a_draft` | 422 | an id named is not one of this project's drafts of yours, so nothing was dropped | `DELETE /project/{id}/drafts` |
+| `not_a_draft` | 422 | an id named is not one of this project's drafts of yours, so nothing was dropped; or is not a dropped draft this project can make again | `DELETE /project/{id}/drafts`, `POST /project/{id}/drafts/{draft}` |
 | `language_engine_missing` | 503 | no language engine alfred can ask: none is configured, or the address is not one; `detail` is the reason `GET /health` gives as `language_engine.detail` | `GET /project/{id}/conversation`, `POST /project/{id}/conversation` |
 | `language_engine_failed` | 502 | the language engine could not be reached, broke, or answered something that is not an answer; asking again may work | `GET /project/{id}/conversation`, `POST /project/{id}/conversation` |
 | `no_picture` | 422 | the file is an image or an audio file, which has no moving picture to measure; or the saved timeline has no video clip | `GET /media/{name}/motion`, `GET /project/{id}/motion`, `GET /media/{name}/scenes`, `GET /project/{id}/scenes` |

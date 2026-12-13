@@ -270,7 +270,7 @@ test.describe('the Sculpt stage', () => {
     })
   })
 
-  test('@slow a run of the chapters recipe leaves a draft per chapter, listed, opened and dropped', async ({
+  test('@slow a run of the chapters recipe leaves a draft per chapter, listed, opened, dropped and made again', async ({
     authedPage,
     request,
     token,
@@ -279,7 +279,8 @@ test.describe('the Sculpt stage', () => {
      * Two stretches of speech with a pause between them: the chapters recipe,
      * its pause set to one second, leaves two drafts, each a project carrying
      * its source, grouped under the project on Source; the second is dropped
-     * from the Drafts panel with its cue.
+     * from the Drafts panel with its cue, once Drop has asked, and made again
+     * from the Dropped list under the drafts.
      */
     test.setTimeout(120_000)
     await withProject(request, token, COLOUR, async project => {
@@ -328,11 +329,44 @@ test.describe('the Sculpt stage', () => {
       // Back on the source, the second is dropped with its cue.
       await openSculpt(authedPage, project)
       await showDrafts(authedPage)
-      await authedPage.locator('#panel-drafts .draft').nth(1).locator('.draftmark').check()
+      const held = authedPage.locator('#panel-drafts .draft:not(.dropped)')
+      const draftCues = async () => {
+        const read = await request.get(`/project/${project._id}/cues`, auth(token))
+        return (await read.json()).cues.filter(c => c.kind === 'draft')
+      }
+      await held.nth(1).locator('.draftmark').check()
+      // Drop asks first, and Keep drops nothing.
+      // Mutation: drop on the first press -- one draft is left here, fails.
       await authedPage.locator('#drafts-drop').click()
-      await expect(authedPage.locator('#panel-drafts .draft')).toHaveCount(1)
-      const after = await request.get(`/project/${project._id}/cues`, auth(token))
-      expect((await after.json()).cues.filter(c => c.kind === 'draft')).toHaveLength(1)
+      await expect(authedPage.locator('#drafts-drop-confirm')).toContainText('Drop 1 draft, with its cue?')
+      await authedPage.locator('#drafts-drop-no').click()
+      await expect(authedPage.locator('#drafts-drop-confirm')).toHaveCount(0)
+      await expect(held).toHaveCount(2)
+      expect(await draftCues()).toHaveLength(2)
+      await authedPage.locator('#drafts-drop').click()
+      await authedPage.locator('#drafts-drop-yes').click()
+      await expect(held).toHaveCount(1)
+      expect(await draftCues()).toHaveLength(1)
+
+      // What was dropped is listed under the drafts, and is made again there
+      // under its name and its id, with its cue.
+      // Mutation: Make again only redraws the list -- one draft is held, fails.
+      const dropped = authedPage.locator('#drafts-dropped .draft.dropped')
+      await expect(dropped).toHaveCount(1)
+      await expect(dropped.locator('.draftname')).toHaveText('Chapters 2')
+      await expect(dropped.locator('.draftspan')).toHaveText('0:03.5–0:05.5')
+      await dropped.locator('.draftagain').click()
+      await expect(held).toHaveCount(2)
+      await expect(authedPage.locator('#drafts-dropped')).toHaveCount(0)
+      const again = await request.get(`/project/${project._id}/drafts`, auth(token))
+      expect((await again.json()).drafts.map(d => d.id)).toEqual(made.map(d => d.id))
+      expect(await draftCues()).toHaveLength(2)
+
+      // Dropped once more, for what Source shows.
+      await held.nth(1).locator('.draftmark').check()
+      await authedPage.locator('#drafts-drop').click()
+      await authedPage.locator('#drafts-drop-yes').click()
+      await expect(held).toHaveCount(1)
 
       // On Source, the draft sits under the project it came from.
       await authedPage.goto(`/#!/?project=${project._id}&stage=source`)

@@ -1,7 +1,8 @@
 """The drafts routes, without a database.
 
-`POST`, `GET` and `DELETE /project/{id}/drafts` against an in-memory stand-in
-for the project collection and a queue that records what it would send.
+`POST`, `GET` and `DELETE /project/{id}/drafts`, and
+`POST /project/{id}/drafts/{draft}`, against an in-memory stand-in for the
+project collection and a queue that records what it would send.
 """
 
 import copy
@@ -73,6 +74,18 @@ class FakeDraftsStore:
     async def remember(self, project_id, dropped):
         kept = self.projects[project_id].setdefault('drafts_dropped', [])
         kept.extend(copy.deepcopy(dropped))
+
+    async def whole(self, project_id):
+        return copy.deepcopy(self.projects.get(project_id))
+
+    async def forget(self, project_id, draft_id):
+        kept = self.projects[project_id].get('drafts_dropped') or []
+        left = [d for d in kept if d['id'] != draft_id]
+        self.projects[project_id]['drafts_dropped'] = left
+        return len(left) != len(kept)
+
+    async def insert(self, document):
+        self.projects[document['_id']] = copy.deepcopy(document)
 
 
 def source(**fields):
@@ -265,7 +278,11 @@ class TestListing:
     def test_no_run_yet_is_a_null_job_and_no_drafts(self, api):
         mine = source()
         client, _, _ = api(OWNER, mine)
-        assert client.get(url(mine)).json() == {'job': None, 'drafts': []}
+        assert client.get(url(mine)).json() == {
+            'job': None,
+            'drafts': [],
+            'dropped': [],
+        }
 
     def test_another_account_s_drafts_of_my_source_are_not_listed(self, api):
         mine = source()
@@ -355,3 +372,87 @@ class TestDropping:
         res = client.request('DELETE', url(mine), json={'drafts': [str(first['_id'])]})
         assert res.status_code == 404
         assert first['_id'] in store.projects
+
+
+class TestMakingAgain:
+    def dropped(self, api, **fields):
+        mine = source(**fields)
+        first = draft(mine, 1)
+        client, store, _ = api(OWNER, mine, first)
+        res = client.request('DELETE', url(mine), json={'drafts': [str(first['_id'])]})
+        assert res.status_code == 200, res.text
+        return client, store, mine, first
+
+    def test_a_dropped_draft_is_listed_with_what_the_source_keeps(self, api):
+        client, _, mine, first = self.dropped(api)
+        body = client.get(url(mine)).json()
+        assert body['drafts'] == []
+        [kept] = body['dropped']
+        assert kept['id'] == str(first['_id'])
+        assert kept['name'] == first['name']
+        assert kept['spans'] == [[10, 19.5]]
+
+    def test_it_is_a_project_again_under_its_name_and_id_with_its_cue(self, api):
+        """Mutation: leave the record on the source after making it -- red.
+        Mutation: cut the whole source rather than the spans kept -- red."""
+        client, store, mine, first = self.dropped(api)
+        res = client.post(f'{url(mine)}/{first["_id"]}')
+        assert res.status_code == 201, res.text
+        made = res.json()
+        assert made['id'] == str(first['_id'])
+        assert made['name'] == first['name']
+        assert made['duration'] == 9.5
+        assert made['source']['spans'] == [[10, 19.5]]
+        assert made['source']['recipe'] == 'highlights'
+        assert made['source']['scores'] == {'dialogue': 1.0}
+        again = store.projects[first['_id']]
+        assert again['owner'] == OWNER.email
+        assert again['source']['project'] == str(mine['_id'])
+        # The source no longer keeps it as dropped, and marks where it lies.
+        assert store.projects[mine['_id']]['drafts_dropped'] == []
+        [cue] = store.projects[mine['_id']]['cues']
+        assert (cue['start'], cue['end'], cue['ref']) == (10, 19.5, str(first['_id']))
+        body = client.get(url(mine)).json()
+        assert [d['id'] for d in body['drafts']] == [str(first['_id'])]
+        assert body['dropped'] == []
+
+    def test_made_twice_is_refused_the_second_time(self, api):
+        client, _, mine, first = self.dropped(api)
+        assert client.post(f'{url(mine)}/{first["_id"]}').status_code == 201
+        res = client.post(f'{url(mine)}/{first["_id"]}')
+        assert res.status_code == 422
+        assert res.json()['code'] == 'not_a_draft'
+
+    def test_a_draft_never_dropped_from_this_source_is_422(self, api):
+        mine = source()
+        held = draft(mine, 1)
+        client, store, _ = api(OWNER, mine, held)
+        res = client.post(f'{url(mine)}/{held["_id"]}')
+        assert res.status_code == 422
+        assert res.json()['code'] == 'not_a_draft'
+        assert len(store.projects) == 2
+
+    def test_a_source_with_nothing_left_there_keeps_it_as_dropped(self, api):
+        """Mutation: forget the record before the cut is known to leave
+        something -- red."""
+        client, store, mine, first = self.dropped(api)
+        store.projects[mine['_id']]['edl'] = {
+            'clips': [{'type': 'video', 'name': 'videos/show.mp4', 'duration': 5}]
+        }
+        res = client.post(f'{url(mine)}/{first["_id"]}')
+        assert res.status_code == 422
+        assert 'nothing left' in res.json()['detail']
+        assert first['_id'] not in store.projects
+        [kept] = store.projects[mine['_id']]['drafts_dropped']
+        assert kept['id'] == str(first['_id'])
+
+    def test_another_account_cannot_make_my_dropped_draft_again(self, api):
+        _, store, mine, first = self.dropped(api)
+        stranger = as_user(app, STRANGER)
+        try:
+            res = TestClient(app).post(f'{url(mine)}/{first["_id"]}')
+        finally:
+            for dependency in stranger:
+                app.dependency_overrides.pop(dependency, None)
+        assert res.status_code == 404
+        assert first['_id'] not in store.projects

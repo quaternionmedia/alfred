@@ -117,7 +117,11 @@ and no longer name a recipe. **Drafts** lists what the runs left, each with
 where in the project it lies, its length, its recipe, its category where a
 labeller gave one, and the scores it was chosen by, each explained by its
 title; opening one takes it to Edit as any
-project, and ticking several then **Drop** lets go of them with their cues.
+project, and ticking several then **Drop** lets go of them with their cues,
+once it has asked. **Dropped**, under the drafts, lists what the project
+keeps of each one let go, and **Make again** cuts one from the same stretch
+of the project as it stands, under the name it had; what its recipe took out
+inside that stretch and what was edited in the draft are not brought back.
 On a phone the stage shows one panel at a time, chosen by a switch. The line
 under the rail offers **Next: Sculpt** from Source once a project is
 transcribed, and the Projects panel lists a source's drafts under it,
@@ -172,6 +176,11 @@ take the job (`drafts_not_queued`). `DELETE /project/{id}/drafts` with
 `{drafts: [id]}` drops the drafts named, with their cues; it drops nothing
 unless every id is one of this source's drafts of yours (`not_a_draft`), and
 a project that is not a draft keeps having no delete here.
+`POST /project/{id}/drafts/{draft}` makes a dropped draft a project again
+under its name and its id, with its cues, from the spans the source keeps of
+it, and the source stops keeping it as dropped; an id the source keeps no
+dropped draft of, and one whose spans the source has nothing left in, are
+refused (`not_a_draft`).
 
 ## Measured
 
@@ -207,8 +216,9 @@ dated retrospective with the commit they were read at, never on this page.
 | `GET /recipes/operations` | every operation a step may name: its kind, what it does, and its parameters with their kind, default, bounds and choices; the table above, for a program |
 | `POST /recipes/check` | a recipe as `POST /recipes` takes it, checked by the same rules and refused by the same codes, answered tidied and stored nowhere |
 | `POST /project/{id}/drafts` | `{recipes: [{recipe, values}]}` → `202 {job}`; the worker makes the drafts |
-| `GET /project/{id}/drafts` | `{job, drafts}`, each draft `{id, name, description, duration, source}` |
+| `GET /project/{id}/drafts` | `{job, drafts, dropped}`, each draft `{id, name, description, duration, source}`, and what the project keeps of each dropped one |
 | `DELETE /project/{id}/drafts` | `{drafts: [id]}` → `{dropped}`: those drafts and their cues |
+| `POST /project/{id}/drafts/{draft}` | a dropped draft made again → `201`, the draft as the list gives it |
 
 A recipe is scoped to its owner as a project is: another account's answers
 404, exactly as one that does not exist.

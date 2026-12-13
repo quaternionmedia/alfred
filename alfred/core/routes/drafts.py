@@ -7,7 +7,8 @@ source as its `drafts_job`; `GET /project/{id}/drafts` lists the job and the
 drafts, each a project carrying `source`; `DELETE /project/{id}/drafts` drops
 the drafts named, and nothing that is not one of this source's drafts, and
 leaves on the source what it keeps of each (`drafts_dropped`), so a recipe's
-values can be measured against what people keep and drop (`utils.measured`).
+values can be measured against what people keep and drop (`utils.measured`);
+`POST /project/{id}/drafts/{draft}` makes a dropped one again from that.
 
 Every route is scoped to the caller the way every project route is
 (`utils.ownership`): a project that is not yours answers 404, exactly as one
@@ -24,10 +25,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import Code, Refusal
-from ..models.drafts import RUNNING, DraftsJob, DraftSource
+from ..models.drafts import RUNNING, DraftsJob, DraftSource, DroppedDraft
 from ..models.project import Project
 from ..utils.bucket import INVALID_ID, NOT_FOUND, fresh
 from ..utils.db import User
+from ..utils.drafts import again, cues_for, marked
 from ..utils.ownership import owner_filter
 from ..utils.tasks import sculptDrafts
 from .recipes import RecipeStore, find_recipe, get_recipe_store
@@ -36,7 +38,14 @@ from .users import current_active_user
 OWNER = 'owner'
 
 # The fields these routes read of a source.
-PROJECTION = {'name': 1, 'owner': 1, 'edl': 1, 'drafts_job': 1, 'cues': 1}
+PROJECTION = {
+    'name': 1,
+    'owner': 1,
+    'edl': 1,
+    'drafts_job': 1,
+    'cues': 1,
+    'drafts_dropped': 1,
+}
 # What a listing says of a draft.
 DRAFT_PROJECTION = {'name': 1, 'description': 1, 'edl.duration': 1, 'source': 1}
 # What a source keeps of a dropped draft (`models.drafts.DroppedDraft`).
@@ -85,6 +94,8 @@ class DraftsView(BaseModel):
 
     job: Optional[DraftsJob] = None
     drafts: List[DraftView]
+    # What the source keeps of each draft dropped from it, oldest first.
+    dropped: List[DroppedDraft] = []
 
 
 class Queued(BaseModel):
@@ -156,6 +167,22 @@ class DraftsStore:
             {'_id': project_id}, {'$push': {'drafts_dropped': {'$each': dropped}}}
         )
 
+    async def whole(self, project_id) -> Optional[dict]:
+        """The source with its timeline, captions and words: what a draft is cut from."""
+        return await self._projects().find_one({'_id': project_id})
+
+    async def forget(self, project_id, draft_id: str) -> bool:
+        """Let go of what the source keeps of the dropped draft `draft_id`.
+        One update, so of two requests to make it again only one does."""
+        result = await self._projects().update_one(
+            {'_id': project_id, 'drafts_dropped.id': draft_id},
+            {'$pull': {'drafts_dropped': {'id': draft_id}}},
+        )
+        return result.modified_count == 1
+
+    async def insert(self, document: dict) -> None:
+        await self._projects().insert_one(document)
+
 
 def get_drafts_store() -> DraftsStore:
     return DraftsStore()
@@ -203,6 +230,19 @@ def job_of(project: dict) -> Optional[DraftsJob]:
     )
 
 
+def dropped_of(project: dict) -> List[DroppedDraft]:
+    return [
+        DroppedDraft.model_validate(
+            {
+                **kept,
+                'made_at': _as_utc(kept.get('made_at')),
+                'dropped_at': _as_utc(kept.get('dropped_at')),
+            }
+        )
+        for kept in project.get('drafts_dropped') or []
+    ]
+
+
 def view_of(draft: dict) -> DraftView:
     source = dict(draft.get('source') or {})
     source['made_at'] = _as_utc(source.get('made_at'))
@@ -230,12 +270,18 @@ async def listDrafts(
     each project cut from it: `{id, name, description, duration, source}`,
     `source` saying which recipe made it with which values, the spans it
     took and the scores it was chosen by. Each opens as any project does.
+    `dropped` is what this project keeps of each draft dropped from it, any
+    of which `POST /project/{id}/drafts/{draft}` makes again.
     """
     project = await owned(store, item_id, user)
     drafts = await store.drafts_of(
         {'source.project': str(project['_id']), **owner_filter(user, OWNER)}
     )
-    return DraftsView(job=job_of(project), drafts=[view_of(d) for d in drafts])
+    return DraftsView(
+        job=job_of(project),
+        drafts=[view_of(d) for d in drafts],
+        dropped=dropped_of(project),
+    )
 
 
 @draftsAPI.post(
@@ -364,3 +410,55 @@ async def dropDrafts(
     if len(cues) != len(project.get('cues') or []):
         await store.set(project['_id'], {'cues': cues})
     return Dropped(dropped=[str(i) for i in ids])
+
+
+@draftsAPI.post(
+    '/project/{item_id}/drafts/{draft_id}',
+    status_code=201,
+    response_model=DraftView,
+    responses={422: {'description': 'not a draft dropped from this project'}},
+)
+async def makeAgain(
+    item_id: str,
+    draft_id: str,
+    user: User = Depends(current_active_user),
+    store: DraftsStore = Depends(get_drafts_store),
+):
+    """# Make a dropped draft again
+
+    The draft of that id dropped from this project, a project once more
+    under the name and the id it had, with its cues: the spans it took, cut
+    from this project as it stands. What its recipe took out inside those
+    spans and what was edited in the draft were not kept, so they are not
+    made again. The project stops keeping it as dropped. 422 `not_a_draft`
+    for an id this project keeps no dropped draft of, and for one whose
+    spans the project no longer has anything in.
+    """
+    project = await owned(store, item_id, user)
+    kept = next(
+        (
+            d
+            for d in project.get('drafts_dropped') or []
+            if str(d.get('id')) == draft_id
+        ),
+        None,
+    )
+    if kept is None:
+        raise Refusal(
+            Code.NOT_A_DRAFT, f'{draft_id!r}: not a draft dropped from this project.'
+        )
+    source = await store.whole(project['_id'])
+    document = again(source, kept, datetime.now(timezone.utc))
+    if document is None:
+        raise Refusal(
+            Code.NOT_A_DRAFT,
+            'The project has nothing left where that draft lay, so it was not made again.',
+        )
+    if not await store.forget(project['_id'], draft_id):
+        raise Refusal(
+            Code.NOT_A_DRAFT, f'{draft_id!r}: not a draft dropped from this project.'
+        )
+    await store.insert(document)
+    cues = cues_for([(document['_id'], document, None)])
+    await store.set(project['_id'], {'cues': marked(project.get('cues') or [], cues)})
+    return view_of(document)

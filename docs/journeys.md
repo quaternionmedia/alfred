@@ -242,8 +242,11 @@ measures once ([What is measured](measures.md)).
    shows the stretch each one took. Open a draft: it is a project on
    **Edit**, with its words and its captions, to trim, title and cut as any
    other, then render and deliver.
-4. Tick the drafts you do not want and press **Drop**: they go, with their
-   cues. On **Source**, the drafts sit under the recording they came from.
+4. Tick the drafts you do not want and press **Drop**: it asks, and they
+   go, with their cues. One let go by mistake is under **Dropped**, where
+   **Make again** cuts it from the same stretch once more, without what was
+   edited in it. On **Source**, the drafts sit under the recording they came
+   from.
 
 *Checked by `sculpt.spec.js`.*
 

@@ -275,3 +275,30 @@
   display: flex;
   gap: 0.4rem;
 }
+
+// What the project keeps of the drafts dropped from it, under the drafts.
+.droppeddrafts {
+  margin-top: 0.8rem;
+
+  h4 {
+    margin: 0 0 0.2rem;
+    font-size: 0.8rem;
+    color: #b0b0b0;
+  }
+
+  .draftagain {
+    flex: 0 0 auto;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  // A dropped draft is not opened: nothing of it is left to open.
+  .draft.dropped .draftopen {
+    cursor: default;
+    color: #a0a0a0;
+
+    &:hover {
+      border-color: transparent;
+    }
+  }
+}
