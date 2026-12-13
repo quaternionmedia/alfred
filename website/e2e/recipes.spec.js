@@ -374,7 +374,7 @@ test.describe('@recipe walkthroughs', () => {
     }
 
     for (const control of ['end', 'start', 'forward 5s']) {
-      await authedPage.locator(`#PlaybackTools i[title="${control}"]`).click()
+      await authedPage.locator(`#PlaybackTools [title="${control}"]`).click()
       await beat(authedPage, 700)
     }
   })
@@ -545,7 +545,7 @@ test.describe('@recipe editing by text', () => {
     await expect(said).toHaveText('Every frame is drawn by the server.')
 
     // The cut saves itself.
-    await expectSaved(authedPage, { since: saves, id: 'transcript-save-state' })
+    await expectSaved(authedPage, { since: saves })
     await beat(authedPage)
   })
 })

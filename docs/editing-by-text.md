@@ -196,8 +196,8 @@ in a new tab, opened by that id; the page is the engine's address unless
 ## Saving
 
 The timeline saves itself a second after it stops changing
-(`website/src/Autosave.js`); the indicator beside the timeline, and in the
-Transcript panel, says **Saving…**, then **Saved**. An edit that moves the
+(`website/src/Autosave.js`); the indicator at the end of the line under the
+rail says **Saving…**, then **Saved**. An edit that moves the
 captions and the words saves all three together, in one request, `PUT
 /project/{id}/captions` with `timeline` ([Through the API](captions.md#through-the-api)),
 so the project never holds a timeline and words from different edits. The

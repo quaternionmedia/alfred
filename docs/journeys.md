@@ -110,9 +110,9 @@ There is nothing to save: the timeline saves itself ([Saving](#saving)).
 
 ## Arrange and title { #arrange-and-title }
 
-![The workspace at Edit: a title chosen on the timeline, its settings on the right, Saved beside the timeline, and the line under the rail pointing on to Render](assets/screens/edit.png)
+![The workspace at Edit: a title chosen on the timeline, its settings on the right, and the line under the rail pointing on to Render and saying Saved](assets/screens/edit.png)
 
-*At Edit: the title's settings on the right, and Saved beside the timeline.*
+*At Edit: the title's settings on the right, and Saved at the end of the line under the rail.*
 
 <!-- recipe: choose a project and edit its timeline -->
 
@@ -275,7 +275,7 @@ browser tab, and goes with it.
 ## Saving { #saving }
 
 The timeline saves itself a second after it stops changing. The indicator
-beside the timeline, and in the Transcript panel, says **Saving…**, then
+at the end of the line under the rail says **Saving…**, then
 **Saved**. When a save fails it says **Not saved**, with the reason when you
 point at it, and a **Retry**; it tries again by itself too, and keeps the edit
 in the tab meanwhile. Opening another project saves the one you are leaving.
@@ -318,7 +318,7 @@ says how to connect one.
 |---|---|
 | The render stays `queued`, and Deliver says no renderer is running | Nothing is there to render it. `./al dev` starts a render worker with the stack; the render waits in the queue until one runs. |
 | The render says `failed` | Its row says why. Change the timeline on Edit, and render again. |
-| **Not saved** beside the timeline | The save did not reach the server; point at it for why. The edit is kept in this tab, and it tries again; **Retry** tries at once. A caption marked in the Captions panel holds a save back until it is fixed. |
+| **Not saved** under the rail | The save did not reach the server; point at it for why. The edit is kept in this tab, and it tries again; **Retry** tries at once. A caption marked in the Captions panel holds a save back until it is fixed. |
 | **Transcribe timeline** is greyed out | It says why when you point at it: no audio engine is configured or answering, or no render worker is running to mix the sound. |
 | **Media** is empty | The library has no files. Add some from this device, put some in `videos/`, or press **Generate demo media**. |
 | The page shows the login screen again | The session ran out. Log in; the editor goes back to the project, and offers back anything not saved. |

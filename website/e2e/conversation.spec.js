@@ -94,7 +94,7 @@ test.describe('who spoke', () => {
       await labels.first().click()
       await expect(labels.first()).toHaveText('Alice')
       await expect(labels.nth(1)).toHaveText('Unknown')
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await expectSaved(authedPage, {})
 
       const saved = await wordsOf(request, token, project)
       expect(saved.map(w => w.speaker || null)).toEqual(['Alice', 'Alice', 'Alice', null, null, null])
@@ -145,7 +145,7 @@ test.describe('who spoke', () => {
       await expect(reading).toContainText('Unknown (1)')
 
       // The API reads the stored words the same way.
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await expectSaved(authedPage, {})
       const res = await request.get(`/project/${project._id}/conversation`, auth(token))
       expect(res.status(), await res.text()).toBe(200)
       const body = await res.json()

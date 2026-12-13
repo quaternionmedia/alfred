@@ -5,7 +5,6 @@ import { Edl } from '../Video'
 import { Player } from '../Player'
 import { Health } from '../Health'
 import { User } from '../User'
-import { SaveState } from '../Autosave'
 import { JobLine, TranscribeButton, TranscribeConfirm, transcribeBlocker } from './Captions'
 import { Conversation } from '../captions/conversation'
 import { OpenIn } from '../Stages'
@@ -399,8 +398,6 @@ export const TranscriptPanel = {
     }, [
       m('.captionshead', [
         m('h3', `Transcript${count ? ` (${plural(count, 'word')})` : ''}`),
-        // A cut saves itself, with the captions and words it moved (Autosave.js).
-        m(SaveState, { id: 'transcript-save-state' }),
         count || Transcript.undos.length ? m(Actions) : null,
       ]),
 
@@ -426,26 +423,26 @@ export const TranscriptPanel = {
       count
         ? [
             m(NameSpeakers),
-            m(
-              'p.captionsnote#transcript-hint',
-              Transcript.selection
-                ? 'Press Delete or Backspace, or Cut, to take the struck-through words out of the timeline. Escape lets go.'
-                : 'Select words — drag across them, double-click one, or click one and shift-click another — to cut them. Click a word to play from it.'
-            ),
             m(Reading),
+            m(Words),
             last
               ? m(
                   'p.captionsnote#transcript-last',
                   { role: 'status' },
-                  (last.undone
+                  last.undone
                     ? `Undid a cut of ${plural(last.words, 'word')}: ` +
                       `the timeline is ${seconds(last.seconds)} longer.`
                     : `Cut ${plural(last.words, 'word')}: ` +
-                      `the timeline is ${seconds(last.seconds)} shorter.`) +
-                    (Transcript.changed ? ' Save to keep it.' : '')
+                      `the timeline is ${seconds(last.seconds)} shorter.`
                 )
               : null,
-            m(Words),
+            m(
+              'p.captionsnote#transcript-hint',
+              // One sentence whatever is selected, and under the words: a
+              // line over them that changed as a drag began moved them under
+              // the pointer.
+              'Select words — drag across them, double-click one, or click one and shift-click another — then Delete, Backspace or Cut takes them out of the timeline, and Escape lets go. Click a word to play from it.'
+            ),
           ]
         : null,
     ])

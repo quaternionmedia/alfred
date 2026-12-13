@@ -197,7 +197,7 @@ test.describe('@slow from the transcription to the cut', () => {
       await expect(authedPage.locator('#timeline .clip')).toHaveCount(3)
 
       const removed = Math.round((thing.end - first.start) * 1000) / 1000
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await expectSaved(authedPage, {})
 
       // Mutation: don't shift parts after the cut -- fails.
       const edl = await timelineOf(request, token, project)
@@ -247,7 +247,7 @@ test.describe('the transcript', () => {
       await authedPage.keyboard.press('End')
       await expect.poll(() => playhead(authedPage)).toBeCloseTo(4, 1)
 
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await expectSaved(authedPage, {})
       const edl = await timelineOf(request, token, project)
       expect(edl.clips.map(c => [c.start, c.duration, c.inpoint ?? null])).toEqual([
         [0, 2, null],
@@ -382,7 +382,7 @@ test.describe('undo', () => {
       await words(authedPage).nth(1).dblclick()
       await expect(going(authedPage)).toHaveText(['two'])
       await authedPage.keyboard.press('Delete')
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await expectSaved(authedPage, {})
       expect((await wordsOf(request, token, project)).map(w => w.text)).toEqual([
         'One',
         'three',
@@ -391,10 +391,10 @@ test.describe('undo', () => {
         'six',
       ])
 
-      const cut = await savesSoFar(authedPage, 'transcript-save-state')
+      const cut = await savesSoFar(authedPage, 'save-state')
       await undo(authedPage)
       await expect(words(authedPage)).toHaveCount(6)
-      await expectSaved(authedPage, { since: cut, id: 'transcript-save-state' })
+      await expectSaved(authedPage, { since: cut })
       expect(await wordsOf(request, token, project)).toEqual(WORDS)
       expect(await captionsOf(request, token, project)).toEqual(CAPTIONS)
       expect((await timelineOf(request, token, project)).clips.map(c => c.duration)).toEqual([3, 3])
@@ -592,13 +592,13 @@ test.describe('a draft', () => {
       // Mutation: drop Transcript.restore from Draft.restore -- six words, fails.
       await expect(words(authedPage)).toHaveText(['One', 'two', 'three', 'four', 'six'])
       await expect(authedPage.locator('#timeline .clip')).toHaveCount(3)
-      await expect(authedPage.locator('#transcript-save-state')).toHaveAttribute('data-state', 'failed', {
+      await expect(authedPage.locator('#save-state')).toHaveAttribute('data-state', 'failed', {
         timeout: 15000,
       })
 
       await letSavesThrough(authedPage)
-      await authedPage.locator('#transcript-save-state-retry').click()
-      await expectSaved(authedPage, { id: 'transcript-save-state' })
+      await authedPage.locator('#save-state-retry').click()
+      await expectSaved(authedPage, {})
       expect((await wordsOf(request, token, project)).map(w => w.text)).toEqual([
         'One',
         'two',

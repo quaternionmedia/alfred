@@ -16,67 +16,44 @@ import { Transcript } from './captions/transcript'
 // not have downloaded a render if anything had used it. Download.js fetches
 // with the session and hands the browser the bytes.
 
+/**
+ * A toolbar control: a button drawn as its icon and named by its title, so
+ * the keyboard reaches it and a screen reader says it. `disabled` dims it and
+ * keeps the title, which then carries the reason; the handler decides what a
+ * press does then.
+ */
+export const control = (icon, { id, title, disabled, onclick, label }) =>
+  m(
+    `button.control${id ? `#${id}` : ''}`,
+    {
+      type: 'button',
+      title,
+      'aria-label': title,
+      'aria-disabled': disabled ? 'true' : null,
+      class: disabled ? 'disabled' : '',
+      onclick,
+    },
+    label ? m('i.custom', label) : m('i.material-icons', { 'aria-hidden': 'true' }, icon)
+  )
+
 export function PlaybackTools() {
   return {
-    view(vnode) {
-      // `Player`, not `Monitor`. Every one of these reached through a module
-      // that was never mounted, so its element reference was null and the
-      // handler threw on the first click -- silently, since nothing catches a
-      // handler's exception. The play button in particular did nothing at all,
-      // which is the complaint that produced this change.
+    view() {
       const empty = !Player.playable()
+      const seek = (title, icon, to) =>
+        control(icon, { title, disabled: empty, onclick: () => Player.seek(to()) })
       return m('#PlaybackTools.tools.toolbar', {}, [
-        m(
-          'i.material-icons',
-          {
-            title: 'start',
-            class: empty ? 'disabled' : '',
-            onclick: () => Player.seek(0),
-          },
-          'first_page'
-        ),
-        m(
-          'i.material-icons',
-          {
-            title: 'back 5s',
-            class: empty ? 'disabled' : '',
-            onclick: () => Player.seek(Math.max(Edl.time - 5, 0)),
-          },
-          'fast_rewind'
-        ),
-        m(
-          'i.material-icons#playpause',
-          {
-            // The title tracks the action, so a screen reader and a tooltip
-            // agree with the icon. It read "pause" in both states.
-            title: empty
-              ? 'nothing on the timeline to play'
-              : Video.paused
-                ? 'play'
-                : 'pause',
-            class: empty ? 'disabled' : '',
-            onclick: () => Player.toggle(),
-          },
-          Video.paused ? 'play_arrow' : 'pause'
-        ),
-        m(
-          'i.material-icons',
-          {
-            title: 'forward 5s',
-            class: empty ? 'disabled' : '',
-            onclick: () => Player.seek(Math.min(Edl.time + 5, Edl.duration())),
-          },
-          'fast_forward'
-        ),
-        m(
-          'i.material-icons',
-          {
-            title: 'end',
-            class: empty ? 'disabled' : '',
-            onclick: () => Player.seek(Edl.duration()),
-          },
-          'last_page'
-        ),
+        seek('start', 'first_page', () => 0),
+        seek('back 5s', 'fast_rewind', () => Math.max(Edl.time - 5, 0)),
+        // The title is the action the press performs, so it changes with it.
+        control(Video.paused ? 'play_arrow' : 'pause', {
+          id: 'playpause',
+          title: empty ? 'nothing on the timeline to play' : Video.paused ? 'play' : 'pause',
+          disabled: empty,
+          onclick: () => Player.toggle(),
+        }),
+        seek('forward 5s', 'fast_forward', () => Math.min(Edl.time + 5, Edl.duration())),
+        seek('end', 'last_page', () => Edl.duration()),
       ])
     },
   }
@@ -84,21 +61,17 @@ export function PlaybackTools() {
 
 export function SpeedTools() {
   return {
-    view: vnode => {
-      return m('.tools.toolbar', {}, [
-        m(
-          'i.material-icons',
-          { title: 'slower', onclick: () => Player.slower() },
-          'slow_motion_video'
-        ),
-        m(
-          'i.custom#speed',
-          { title: 'reset speed', onclick: () => Player.resetSpeed() },
-          Video.speed + 'x'
-        ),
-        m('i.material-icons', { title: 'faster', onclick: () => Player.faster() }, 'speed'),
-      ])
-    },
+    view: () =>
+      m('.tools.toolbar', {}, [
+        control('slow_motion_video', { title: 'slower', onclick: () => Player.slower() }),
+        control(null, {
+          id: 'speed',
+          title: 'reset speed',
+          label: Video.speed + 'x',
+          onclick: () => Player.resetSpeed(),
+        }),
+        control('speed', { title: 'faster', onclick: () => Player.faster() }),
+      ]),
   }
 }
 
@@ -190,48 +163,45 @@ export function ProjectTools() {
           : null
 
       return m('.tools.toolbar', {}, [
-        m(
-          'i.material-icons#render-timeline',
-          {
-            title: cannotRender || `Render this timeline at ${size.width}×${size.height}`,
-            class: cannotRender ? 'disabled' : '',
-            onclick: () => {
-              if (cannotRender || rendering) return
-              rendering = true
-              // The Render stage's request, built by the same function.
-              //
-              // This sent the project and size as query parameters, which
-              // `POST /render` never reads -- it takes the body -- so every
-              // render from this button came out at the 1920x1080 default with
-              // no project, and its clips without starts, stacked at second 0.
-              queueRender(
-                timelineRender({
-                  project: Flow.project(),
-                  projectId: project,
-                  ...size,
-                })
-              )
-                .then(() => {
-                  rendering = false
-                  message('Added to the render queue', 5)
-                  // Already on Deliver means no remount to reload the list.
-                  Flow.loadRenders()
-                  // Into the flow, not to the retired `/renders` route.
-                  m.route.set('/', { stage: 'deliver', project })
-                })
-                .catch(e => {
-                  rendering = false
-                  const why = requestProblem(e)
-                  error(
-                    why ? `Could not queue the render: ${why}` : 'Could not queue the render',
-                    6
-                  )
-                  m.redraw()
-                })
-            },
+        control(rendering ? 'hourglass_top' : 'file_upload', {
+          id: 'render-timeline',
+          title: cannotRender || `Render this timeline at ${size.width}×${size.height}`,
+          disabled: Boolean(cannotRender),
+          onclick: () => {
+            if (cannotRender || rendering) return
+            rendering = true
+            // The Render stage's request, built by the same function.
+            //
+            // This sent the project and size as query parameters, which
+            // `POST /render` never reads -- it takes the body -- so every
+            // render from this button came out at the 1920x1080 default with
+            // no project, and its clips without starts, stacked at second 0.
+            queueRender(
+              timelineRender({
+                project: Flow.project(),
+                projectId: project,
+                ...size,
+              })
+            )
+              .then(() => {
+                rendering = false
+                message('Added to the render queue', 5)
+                // Already on Deliver means no remount to reload the list.
+                Flow.loadRenders()
+                // Into the flow, not to the retired `/renders` route.
+                m.route.set('/', { stage: 'deliver', project })
+              })
+              .catch(e => {
+                rendering = false
+                const why = requestProblem(e)
+                error(
+                  why ? `Could not queue the render: ${why}` : 'Could not queue the render',
+                  6
+                )
+                m.redraw()
+              })
           },
-          rendering ? 'hourglass_top' : 'file_upload'
-        ),
+        }),
       ])
     },
   }

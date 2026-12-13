@@ -58,12 +58,12 @@ in development](dev-auth.md)); leave it off to register and log in instead.
 
 ## 2. Open the editor
 
-![The editor as it opens: the four stages on the rail, an empty viewer saying where to start, and the project waiting in the Projects panel](assets/screens/guide/open.png)
+![The editor as it opens: the stages on the rail, an empty viewer saying where to start, and the project waiting in the Projects panel](assets/screens/guide/open.png)
 
 *The editor as it opens, with nothing chosen yet.*
 
-Browse to <http://127.0.0.1:1732>. The rail along the top names the four
-stages a video goes through, Source, Edit, Render and Deliver, and the line
+Browse to <http://127.0.0.1:1732>. The rail along the top names the
+stages a video goes through, Source, Sculpt, Edit, Render and Deliver, and the line
 under it says what to do next; its **How?** opens the step in the [user
 journeys](journeys.md), whose [first section](journeys.md#the-editor-in-one-look)
 says where each panel is.
