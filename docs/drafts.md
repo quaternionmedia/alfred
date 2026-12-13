@@ -112,10 +112,11 @@ the operation's own and `$knob` reading one of the recipe's knobs; steps are
 added, removed and moved. **Check** asks the server whether the recipe can
 run, as saving would, and a refusal is shown beside the step it names;
 **Save as mine** stores it as yours, listed and ticked, and a built-in is
-never written. **Delete** on one of yours removes it; a draft it made keeps
-naming it. **Drafts** lists what the runs left, each with its length, its
-recipe, its category where a labeller gave one, and the scores it was
-chosen by; opening one takes it to Edit as any
+never written. **Delete** on one of yours removes it; the drafts it made stay,
+and no longer name a recipe. **Drafts** lists what the runs left, each with
+where in the project it lies, its length, its recipe, its category where a
+labeller gave one, and the scores it was chosen by, each explained by its
+title; opening one takes it to Edit as any
 project, and ticking several then **Drop** lets go of them with their cues.
 On a phone the stage shows one panel at a time, chosen by a switch. The line
 under the rail offers **Next: Sculpt** from Source once a project is
@@ -200,7 +201,7 @@ dated retrospective with the commit they were read at, never on this page.
 | `POST /recipes` | `{name, label, description, fields, steps}`, owned by the caller; answers it with its `id` |
 | `GET /recipes/{id}` | a built-in recipe by its name, or one of the caller's by its id; 404 `unknown_recipe` otherwise |
 | `PUT /recipes/{id}` | replaces one of the caller's whole; a built-in cannot be replaced |
-| `DELETE /recipes/{id}` | deletes one of the caller's; a built-in cannot be deleted, and a draft the recipe made keeps naming it |
+| `DELETE /recipes/{id}` | deletes one of the caller's; a built-in cannot be deleted, and the drafts the recipe made stay |
 | `GET /recipes/operations` | every operation a step may name: its kind, what it does, and its parameters with their kind, default, bounds and choices; the table above, for a program |
 | `POST /recipes/check` | a recipe as `POST /recipes` takes it, checked by the same rules and refused by the same codes, answered tidied and stored nowhere |
 | `POST /project/{id}/drafts` | `{recipes: [{recipe, values}]}` → `202 {job}`; the worker makes the drafts |

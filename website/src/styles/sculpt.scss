@@ -21,6 +21,21 @@
     &.failed {
       color: #e07070;
     }
+
+    // A run that made no draft: finished, and not what was asked for.
+    &.none {
+      color: #f2aa4c;
+    }
+
+    p {
+      margin: 0;
+    }
+
+    .sculptnotes {
+      margin: 0.2rem 0 0;
+      padding-left: 1.1rem;
+      color: #8f8f8f;
+    }
   }
 }
 

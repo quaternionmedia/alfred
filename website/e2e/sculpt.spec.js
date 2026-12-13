@@ -247,6 +247,8 @@ test.describe('the Sculpt stage', () => {
         await giveWords(request, token, project)
         await openSculpt(authedPage, project)
         await authedPage.locator('#recipe-chapters-copy').click()
+        // Mutation: set the step's operation as the select's value alone -- it reads 'windows', fails.
+        await expect(authedPage.locator('#recipe-editor-step-1-op')).toHaveValue('chapters')
         const copy = ofThisRun('chapters-copy', 'Chapters (copy')
         await authedPage.locator('#recipe-editor-name').fill(copy.name)
         await authedPage.locator('#recipe-editor-label').fill(`${copy.label})`)
@@ -298,6 +300,11 @@ test.describe('the Sculpt stage', () => {
       await expect(drafts).toHaveCount(2)
       await expect(drafts.first()).toContainText('Chapters 1')
       await expect(drafts.first()).toContainText('2 s')
+      // Named without the project every draft here is of; where each lies tells two of a name apart.
+      // Mutation: draw draft.name whole -- the project's name leads it, fails.
+      await expect(drafts.first().locator('.draftname')).toHaveText('Chapters 1')
+      await expect(drafts.first().locator('.draftspan')).toHaveText('0:00.0–0:02.0')
+      await expect(drafts.nth(1).locator('.draftspan')).toHaveText('0:03.5–0:05.5')
 
       // Each is a project of the owner's carrying its source, with its words.
       const listed = await request.get(`/project/${project._id}/drafts`, auth(token))
