@@ -591,11 +591,32 @@ def _complement(
 MAX_TITLE_CHARS = 60
 
 
-def live_topic(topics: Sequence[dict], start: float, end: float) -> str:
-    """The topic with the most intensity of points within `[start, end]`, the
-    first of two that tie; '' where no topic has a point there."""
+def _bare(text) -> List[str]:
+    """`text` as the words in it, lowered, without the marks around each."""
+    return [
+        bare
+        for bare in (_PUNCTUATION.sub('', w).lower() for w in str(text).split())
+        if bare
+    ]
+
+
+def live_topic(
+    topics: Sequence[dict], words: Sequence[dict], start: float, end: float
+) -> str:
+    """The topic with the most intensity of points within `[start, end]`
+    among those whose name is said there, every word of it among `words`
+    (`spoken`) in that stretch; the first of two that tie. '' where no topic
+    with a point there is said there: a title never names a word the
+    stretch does not have."""
+    said_there = {
+        bare for w in words_in(words, start, end) for bare in _bare(w['text'])
+    }
     best, most = '', 0.0
     for topic in topics or []:
+        name = ' '.join(str(topic.get('name') or '').split())
+        named = _bare(name)
+        if not named or not said_there.issuperset(named):
+            continue
         weight = 0.0
         for point in topic.get('points') or []:
             when = _time(point.get('time'))
@@ -603,14 +624,16 @@ def live_topic(topics: Sequence[dict], start: float, end: float) -> str:
                 intensity = _time(point.get('intensity'))
                 weight += 1.0 if intensity is None else intensity
         if weight > most:
-            best, most = ' '.join(str(topic.get('name') or '').split()), weight
+            best, most = name, weight
     return best[:MAX_TITLE_CHARS]
 
 
-def titles(candidates: Sequence[Candidate], topics: Sequence[dict]) -> None:
-    """Each candidate titled by the topic live over it, where one is."""
+def titles(
+    candidates: Sequence[Candidate], topics: Sequence[dict], words: Sequence[dict]
+) -> None:
+    """Each candidate titled by the topic live over it that it says, where one is."""
     for c in candidates:
-        found = live_topic(topics, c.start, c.end)
+        found = live_topic(topics, words, c.start, c.end)
         if found:
             c.title = found
 
@@ -789,7 +812,7 @@ def apply(
     elif step_name == 'label':
         if p['title']:
             if source.topics:
-                titles(state.candidates, source.topics)
+                titles(state.candidates, source.topics, words)
             else:
                 state.notes.append(
                     'label: nothing was titled: '

@@ -368,19 +368,40 @@ class TestEdits:
 class TestLabel:
     def test_each_candidate_is_titled_by_the_strongest_topic_within_it(self):
         found = [Candidate(39, 45), Candidate(10, 18), Candidate(20, 24)]
-        sculpt.titles(found, TOPICS)
+        sculpt.titles(found, TOPICS, WORDS)
         assert [c.title for c in found] == ['Tower', 'Rules', '']
+
+    def test_a_topic_the_candidate_does_not_say_is_not_its_title(self):
+        """Mutation: title by the strongest topic, said or not -- red."""
+        topics = [
+            # The strongest over 39 to 45 s, where nobody says it.
+            {'name': 'Dice', 'points': [{'time': 40, 'intensity': 5}]},
+            *TOPICS,
+        ]
+        assert sculpt.live_topic(topics, WORDS, 39, 45) == 'Tower'
+        # Rules has a point at 40 s too, and is not said there either.
+        assert sculpt.live_topic([topics[0], TOPICS[1]], WORDS, 39, 45) == ''
+
+    def test_a_topic_of_several_words_is_said_when_each_of_them_is(self):
+        """Mutation: one word of the name is enough -- red."""
+        topics = [
+            {'name': 'The Tower!', 'points': [{'time': 40}]},
+            {'name': 'Tower rules', 'points': [{'time': 40, 'intensity': 3}]},
+        ]
+        assert sculpt.live_topic(topics, WORDS, 39, 45) == 'The Tower!'
 
     def test_a_point_s_intensity_left_out_counts_as_one(self):
         topics = [
             {'name': 'A', 'points': [{'time': 5}]},
             {'name': 'B', 'points': [{'time': 5, 'intensity': 0.9}]},
         ]
-        assert sculpt.live_topic(topics, 0, 10) == 'A'
+        said = sculpt.spoken([{'start': 4, 'end': 5, 'text': 'a b'}])
+        assert sculpt.live_topic(topics, said, 0, 10) == 'A'
 
     def test_a_long_or_untidy_name_is_one_line_cut_to_length(self):
         topics = [{'name': '  Very\n long ' + 'x' * 80, 'points': [{'time': 5}]}]
-        title = sculpt.live_topic(topics, 0, 10)
+        said = sculpt.spoken([{'start': 4, 'end': 5, 'text': 'very long ' + 'x' * 80}])
+        title = sculpt.live_topic(topics, said, 0, 10)
         assert title.startswith('Very long xxx') and len(title) == 60
 
     def test_without_a_reading_the_step_says_why_and_titles_nothing(self, source):
