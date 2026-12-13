@@ -3,7 +3,8 @@
 `make_drafts` takes the source project as stored, the recipes asked for with
 their values, and the collections, and leaves one project per draft each
 recipe made (`utils.sculpt.run`), with its captions and its words moved into
-it, named for the source and the recipe, carrying `source`
+it, named for the source and the recipe and numbered on from the source's
+drafts of that label, carrying `source`
 (`models.drafts.DraftSource`); and on the source, a cue per span a draft
 took, under the source `alfred-drafts`, so the Cues lane shows what each
 draft took and a draft's cue is dropped with it.
@@ -55,6 +56,26 @@ def find_recipe(reference: str, owner, recipes) -> dict:
 
 def draft_name(source_name, recipe_label, number) -> str:
     return f'{source_name or "source"} – {recipe_label} {number}'
+
+
+def numbered(name) -> Tuple[str, int]:
+    """A draft's name as `(label, number)`: what follows its source's name,
+    less the number it ends with; `('', 0)` for a name that ends with none."""
+    label, _, number = str(name or '').split(' – ', 1)[-1].rpartition(' ')
+    return (label, int(number)) if label and number.isdigit() else ('', 0)
+
+
+def numbers_used(source: dict, projects) -> dict:
+    """The highest number under each label among the source's drafts, held
+    and dropped, so a later run numbers on and no two share a name."""
+    names = [
+        d.get('name')
+        for d in projects.find({'source.project': str(source['_id'])}, {'name': 1})
+    ] + [d.get('name') for d in source.get('drafts_dropped') or []]
+    used: dict = {}
+    for label, number in map(numbered, names):
+        used[label] = max(used.get(label, 0), number)
+    return used
 
 
 def draft_document(
@@ -250,6 +271,7 @@ def make_drafts(
     )
     made_at = datetime.now(timezone.utc)
     documents = []
+    used = numbers_used(source, projects)
     for recipe, values in chosen:
         try:
             run = sculpt.run(
@@ -262,7 +284,13 @@ def make_drafts(
         except RecipeError as exc:
             raise RecipeError(f'{recipe["name"]}: {exc}') from exc
         notes.extend(f'{recipe["name"]}: {note}' for note in run.notes)
+        # Numbered on from what each label has reached, as it stood before
+        # this recipe ran: its own drafts keep their order.
+        reached = dict(used)
         for draft in run.drafts:
+            label = draft.title or recipe.get('label') or recipe['name']
+            draft.number += reached.get(label, 0)
+            used[label] = max(used.get(label, 0), draft.number)
             documents.append(
                 (draft_document(source, recipe, values, draft, made_at), recipe)
             )
