@@ -136,9 +136,9 @@ is measured, each recipe runs over its words, its sound and its motion, and
 each draft it leaves is a project of the source's owner, named
 `<source> – <title> <n>`: the title the topic the language engine had live
 over it where the recipe's `label` step found one, the recipe's label where
-not; numbered in timeline order, on from the highest number the source's
-drafts of that title carry, held or dropped, so a later run repeats no
-name; with where it came from as its
+not; each title counted on its own in timeline order, on from the highest
+number the source's drafts of that title carry, held or dropped, so a later
+run repeats no name; with where it came from as its
 `description`, its captions and its words moved into it, the source's render
 settings, and `source`:
 

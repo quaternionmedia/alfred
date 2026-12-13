@@ -173,16 +173,17 @@ class TestTitles:
             mine, [{'recipe': 'chapters'}], projects, recipes
         )
         assert made == 2
+        # Mutation: number a draft by its place in the run -- `Tower 2`, red.
         assert [d['name'] for d in projects.inserted] == [
             'the show – Rules 1',
-            'the show – Tower 2',
+            'the show – Tower 1',
         ]
         ours = [
             c
             for c in projects.documents[mine['_id']]['cues']
             if c['source'] == CUE_SOURCE
         ]
-        assert [c['label'] for c in ours] == ['Rules 1', 'Tower 2']
+        assert [c['label'] for c in ours] == ['Rules 1', 'Tower 1']
         assert not [n for n in notes if 'label' in n]
         assert engine == [(len(make_captions()), str(mine['_id']))]
 
