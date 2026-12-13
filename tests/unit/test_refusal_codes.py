@@ -171,6 +171,14 @@ class Projects:
             raise self.refuses
         self.projects[project_id].update(fields)
 
+    async def save(self, project_id, fields, revision):
+        held = self.projects[project_id].get('revision') or 0
+        if revision is not None and revision != held:
+            return False
+        await self.set(project_id, fields)
+        self.projects[project_id]['revision'] = held + 1
+        return True
+
     async def claim(self, project_id, job, stale_before):
         return self.claims
 
@@ -365,6 +373,17 @@ def project_too_large(world):
     return res, (
         "The project's document with these cues would be larger than the database "
         f'holds: {said}'
+    )
+
+
+def project_changed(world):
+    project = world.projects.add(revision=2)
+    res = world.client.put(
+        f'/project/{project}/captions', params={'revision': 1}, json={'captions': []}
+    )
+    return res, (
+        'This project was saved from somewhere else since this copy of it was '
+        'opened. Load the saved one, or save this one over it.'
     )
 
 
@@ -703,6 +722,7 @@ REQUESTS = {
     Code.TRANSCRIPTION_RUNNING: transcription_running,
     Code.TRANSCRIPTION_NOT_QUEUED: transcription_not_queued,
     Code.PROJECT_TOO_LARGE: project_too_large,
+    Code.PROJECT_CHANGED: project_changed,
     Code.ENCODER_OPTIONS_REFUSED: encoder_options_refused,
     Code.FRAME_SIZE_OUT_OF_RANGE: frame_size_out_of_range,
     Code.FPS_OUT_OF_RANGE: fps_out_of_range,

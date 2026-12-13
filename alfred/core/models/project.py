@@ -5,6 +5,7 @@ from otto.models import Edl
 from pydantic import BaseModel, ConfigDict, field_serializer
 from pymongo import ASCENDING, IndexModel
 
+from ..errors import Code, Refusal
 from .captions import Caption, CaptionsJob, CaptionStyle
 from .cues import Cue
 from .drafts import DraftsJob, DraftSource, DroppedDraft
@@ -29,6 +30,24 @@ def as_sent(edl: Edl) -> dict:
     the editor's `i`, are dropped by validation.
     """
     return edl.model_dump(exclude_unset=True)
+
+
+def unchanged_since(revision: Optional[int]) -> dict:
+    """What a save adds to its query: the project matches only while its
+    `revision` is the one the saver read. Nothing for a save that names no
+    revision, which overwrites whatever is stored."""
+    if revision is None:
+        return {}
+    return {'revision': revision or {'$in': [0, None]}}
+
+
+def changed() -> Refusal:
+    """The refusal of a save made from an older copy of a project."""
+    return Refusal(
+        Code.PROJECT_CHANGED,
+        'This project was saved from somewhere else since this copy of it was '
+        'opened. Load the saved one, or save this one over it.',
+    )
 
 
 class RenderSettings(BaseModel):
@@ -73,6 +92,9 @@ class Project(Document):
     drafts_job: Optional[DraftsJob] = None
     # What a source keeps of each draft dropped from it (`models.drafts`).
     drafts_dropped: List[DroppedDraft] = []
+    # How many times the timeline, the captions or the words were saved by a
+    # person. Server-owned; a save names the one it read (`unchanged_since`).
+    revision: int = 0
 
     model_config = ConfigDict(title='Alfred Project')
 

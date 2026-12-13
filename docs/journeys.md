@@ -279,6 +279,10 @@ at the end of the line under the rail says **Saving…**, then
 **Saved**. When a save fails it says **Not saved**, with the reason when you
 point at it, and a **Retry**; it tries again by itself too, and keeps the edit
 in the tab meanwhile. Opening another project saves the one you are leaving.
+A project saved from another tab or device since this one opened it is not
+overwritten: the indicator says **Saved elsewhere**, with **Load it**, which
+shows the saved timeline and offers yours back, and **Keep mine**, which saves
+yours over it.
 Captions typed or styled by hand are saved with the Captions panel's
 **Save**. [Editing by text](editing-by-text.md#saving) has the detail.
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from alfred.config import DB_NAME, DB_URL
 
 from ..models import Project, ProjectUpdate, RenderSettings
+from ..models.project import as_sent, changed, unchanged_since
 from ..utils.bucket import INVALID_ID, NOT_FOUND, fresh
 from ..utils.captions import (
     checked_captions,
@@ -93,6 +94,7 @@ class ProjectAPI(MotorCRUDRouter):
         async def saveProjectTimeline(
             item_id: str,
             edl: Edl,
+            revision: Optional[int] = None,
             user: User = Depends(current_active_user),
         ):
             """# Save a project's timeline
@@ -102,10 +104,20 @@ class ProjectAPI(MotorCRUDRouter):
             Each clip is validated against otto's `Clip` and stored as sent
             (contract M4), with no defaults written in, so it renders as the
             editor shows it. The answer is the project as stored.
+
+            `revision`, in the query, is the project's `revision` as the saver
+            read it: a project saved since is left as it is, and the save
+            refused `project_changed`. A save that names none overwrites.
+            Each save adds one to the project's `revision`.
             """
             project = await self._owned(item_id, user)
 
-            await project.set({'edl': edl})
+            result = await self.schema.get_motor_collection().update_one(
+                {'_id': project.id, **unchanged_since(revision)},
+                {'$set': {'edl': as_sent(edl)}, '$inc': {'revision': 1}},
+            )
+            if not result.matched_count:
+                raise changed()
             return await self._as_stored(project)
 
     async def _as_stored(self, project):
@@ -194,6 +206,7 @@ class ProjectAPI(MotorCRUDRouter):
             model.cues = project.cues
             model.source = project.source
             model.drafts_job = project.drafts_job
+            model.revision = project.revision
             del model.id
             await project.update(Set(model))
             return await self._as_stored(project)

@@ -8,6 +8,7 @@ import { queueRender, renderSize, timelineEdl, timelineRender } from './RenderRe
 import { requestProblem } from './Problem'
 import { Flow } from './Stages'
 import { Draft } from './Draft'
+import { Revision } from './Revision'
 import { Captions } from './captions/store'
 import { Transcript } from './captions/transcript'
 
@@ -100,7 +101,7 @@ export function saveTimeline(project) {
   const together = Transcript.moved(project)
   const saving = together
     ? withCaptions(project, edl)
-    : auth(`/project/${project}/timeline`, { method: 'PUT', body: edl })
+    : Revision.save(project, `/project/${project}/timeline`, edl)
   return saving.then(updated => {
     // The project list shows clip counts and lengths.
     if (updated && updated._id) {
@@ -132,7 +133,7 @@ function withCaptions(project, edl) {
   const words = Transcript.wordsToSave()
   if (words) body.words = words
   Captions.busy = 'save'
-  return auth(`/project/${project}/captions`, { method: 'PUT', body })
+  return Revision.save(project, `/project/${project}/captions`, body)
     .then(answer => {
       Captions.answered(project, answer)
       Transcript.saved()
