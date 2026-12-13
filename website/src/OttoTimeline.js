@@ -102,11 +102,11 @@ export function Clip() {
       }
 
       const finishEdit = keep => {
-        const { edit, before } = gesture
+        const { edit, before, tool } = gesture
         gesture = null
         if (!keep) edit.cancel()
         // Words and captions follow the picture.
-        else Transcript.follow(before)
+        else Transcript.follow(before, `the ${tool}`)
         // The playhead stays where it was on the timeline; what lies under it
         // may have changed, so the viewer is brought up to date.
         Player.seek(Edl.time)
@@ -423,16 +423,14 @@ export function OttoTimeline() {
         onUpdate: (e) => {
           const before = Transcript.mark()
           Edl.edl = array_move(Edl.edl, e.oldIndex, e.newIndex)
-          Transcript.follow(before)
+          Transcript.follow(before, 'the move')
           Edl.update()
-          console.log('sorting update', e, Edl.edl)
         },
         removeOnSpill: true,
         onSpill: e => {
-          console.log('spilling', e)
           const before = Transcript.mark()
           Edl.edl.splice(e.oldIndex, 1)
-          Transcript.follow(before)
+          Transcript.follow(before, 'the clip removed')
           Edl.update()
         },
       })

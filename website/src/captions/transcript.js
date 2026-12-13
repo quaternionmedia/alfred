@@ -19,13 +19,14 @@ import {
 import { Captions, captionProblem } from './store'
 
 /**
- * The transcript's words, the selection, the cut (`cutRanges`) and its undo; and the
- * words and captions following the timeline tools (`followClips`), with what was said
- * over the material an edit shows asked of the server (`revealed`, `saidOnto`).
+ * The transcript's words, the selection and the cut (`cutRanges`); the words and
+ * captions following the timeline tools (`followClips`), with what was said over the
+ * material an edit shows asked of the server (`revealed`, `saidOnto`); and the undo of
+ * any of those edits, which puts the timeline, the captions and the words back as one.
  * Rules: docs/captions.md, "Editing by text".
  */
 
-// How many cuts can be undone.
+// How many edits can be undone.
 export const UNDO_DEPTH = 10
 
 // How long what was said waits for a save already away, in milliseconds.
@@ -93,7 +94,7 @@ export const Transcript = {
   selection: null,
   // The captions and words moved with the timeline (a cut, an undo, a tool), not yet saved.
   changed: false,
-  // What the last cut took, or gave back: `{words, seconds, undone?}`.
+  // What the last cut took, or gave back: `{what, words, seconds, undone?}`.
   last: null,
   busy: null,
   // What the last naming by the sound did: `{named, speakers}`, or an error.
@@ -101,7 +102,7 @@ export const Transcript = {
   namedLast: null,
   // Bumped when the words change; paragraphs redraw on it.
   version: 0,
-  // Cuts that can be undone, the last one last.
+  // Edits that can be undone, the last one last: each a `snapshot` with `took` and `after`.
   undos: [],
   // Timeline edits waiting for the words and the captions to arrive.
   pending: [],
@@ -229,7 +230,30 @@ export const Transcript = {
   /** The timeline, the captions and the words, as an undo compares them. */
   state: () => ({ timeline: timelinePrint(), captions: Captions.print(), words: Transcript.words }),
 
-  /** The last cut, while nothing else has changed since it; else null. */
+  /** What an undo puts back, taken before an edit. */
+  snapshot: () => ({
+    timeline: timelinePrint(),
+    clips: copies(Edl.edl),
+    captions: Captions.list,
+    words: Transcript.words,
+    selection: Transcript.selection,
+    changed: Transcript.changed,
+    at: Edl.time,
+  }),
+
+  /**
+   * The edit made since `before` can be undone; `took.what` names it. One made
+   * before a project's words and captions arrived cannot: they are not held to put back.
+   */
+  remember: (before, took) => {
+    const project = m.route.param('project') || null
+    if (project && !Transcript.settled(project)) return
+    if (before.timeline === timelinePrint() && before.words === Transcript.words) return
+    const undo = { ...before, took, after: Transcript.state() }
+    Transcript.undos = [...Transcript.undos, undo].slice(-UNDO_DEPTH)
+  },
+
+  /** The last edit, while nothing else has changed since it; else null. */
   undoable: () => {
     const last = Transcript.undos[Transcript.undos.length - 1]
     if (!last) return null
@@ -252,14 +276,11 @@ export const Transcript = {
     )
     const result = cutRanges({ clips: placed(), captions: readable, words: Transcript.words }, spans)
     const gone = Transcript.words.length - result.words.length
-    const undo = {
-      clips: copies(Edl.edl),
-      captions: Captions.list,
-      words: Transcript.words,
-      selection: Transcript.selection,
-      changed: Transcript.changed,
-      at: spans[0][0],
-      took: { words: gone, seconds: result.removed },
+    const before = { ...Transcript.snapshot(), at: spans[0][0] }
+    const took = {
+      what: `the cut of ${gone === 1 ? '1 word' : `${gone} words`}`,
+      words: gone,
+      seconds: result.removed,
     }
     Edl.edl = result.clips
     Captions.replace([...result.captions, ...unreadable])
@@ -268,29 +289,30 @@ export const Transcript = {
     Transcript.selection = null
     Transcript.changed = true
     Transcript.error = null
-    Transcript.last = undo.took
+    Transcript.last = took
     Transcript.version++
     // Redraw from scratch under Sortable (Edl.update).
     Edl.update()
-    undo.after = Transcript.state()
-    Transcript.undos = [...Transcript.undos, undo].slice(-UNDO_DEPTH)
+    Transcript.remember(before, took)
     Player.seek(spans[0][0])
     return true
   },
 
-  /** Put back what the last cut took: timeline, captions, words and the selection. Unsaved. */
+  /** Put back what the last edit changed: timeline, captions, words and the selection. Unsaved. */
   undo: () => {
     const undo = Transcript.undoable()
     if (!undo) return false
     Transcript.undos = Transcript.undos.slice(0, -1)
     Edl.edl = copies(undo.clips)
-    Captions.replace(undo.captions)
-    Captions.sort()
+    if (Transcript.captionsHeld()) {
+      Captions.replace(undo.captions)
+      Captions.sort()
+    }
     Transcript.words = undo.words
     Transcript.selection = undo.selection
     Transcript.changed = undo.changed
     Transcript.error = null
-    Transcript.last = { ...undo.took, undone: true }
+    Transcript.last = undo.took.words === undefined ? null : { ...undo.took, undone: true }
     Transcript.version++
     Edl.update()
     Player.seek(undo.at)
@@ -306,15 +328,24 @@ export const Transcript = {
   },
 
   /** Where the timeline is before an edit with the tools; hand it to `follow` after. */
-  mark: () => ({ project: m.route.param('project') || null, clips: marked() }),
+  mark: () => ({
+    project: m.route.param('project') || null,
+    clips: marked(),
+    undo: Transcript.snapshot(),
+  }),
 
-  /** An edit with the tools is done: the words and the captions follow the picture. */
-  follow: mark => {
-    if (!mark || !mark.project) return
+  /**
+   * An edit with the tools is done: the words and the captions follow the
+   * picture, and the edit, which `what` names, can be undone.
+   */
+  follow: (mark, what = 'the last edit') => {
+    if (!mark) return
     const after = marked()
-    if (sameMarks(mark.clips, after)) return
-    Transcript.pending.push({ project: mark.project, before: mark.clips, after })
-    Transcript.catchUp()
+    if (mark.project && !sameMarks(mark.clips, after)) {
+      Transcript.pending.push({ project: mark.project, before: mark.clips, after })
+      Transcript.catchUp()
+    }
+    Transcript.remember(mark.undo, { what })
   },
 
   /** Apply waiting edits once the words and the captions are here. */
@@ -408,6 +439,8 @@ export const Transcript = {
       })
     })
     if (!words.length && !captions.length) return
+    // What an edit showed arrives as part of that edit: undoing it takes this back too.
+    const edit = Transcript.undoable()
     if (words.length) {
       Transcript.words = [...Transcript.words, ...words].sort(
         (a, b) => Number(a.start) - Number(b.start) || Number(a.end) - Number(b.end)
@@ -420,6 +453,7 @@ export const Transcript = {
       Captions.sort()
     }
     Transcript.changed = true
+    if (edit) edit.after = Transcript.state()
     m.redraw()
   },
 

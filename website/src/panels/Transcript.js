@@ -136,12 +136,6 @@ const cutSelection = () => {
   focusText()
 }
 
-/** Undo the last cut; its words come back selected. */
-const undoCut = () => {
-  if (!Transcript.undo()) return
-  focusText()
-}
-
 /** The words, selectable text. */
 const Words = () => {
   let element = null
@@ -327,19 +321,12 @@ const Reading = {
   },
 }
 
-/** Cut, Undo and Save. */
+/** Cut. */
 const Actions = {
   view: () => {
     const blocker = Transcript.cannotCut()
     const going = Transcript.going()
     const span = Transcript.spans()[0]
-    const undo = Transcript.undoable()
-    const undoTitle = undo
-      ? `Put back the ${plural(undo.took.words, 'word')} the last cut took, ` +
-        'and the timeline and captions with them (Ctrl+Z or Cmd+Z)'
-      : Transcript.undos.length
-        ? 'The timeline, the captions or the words changed since the last cut, so it stays'
-        : 'Nothing to undo: a cut can be undone until something else changes'
     return m('.captionsactions', [
       m(
         'button#transcript-cut',
@@ -352,15 +339,6 @@ const Actions = {
           m('i.material-icons', { 'aria-hidden': 'true' }, 'content_cut'),
           span ? ` Cut ${plural(going.size, 'word')}, ${seconds(span[1] - span[0])}` : ' Cut',
         ]
-      ),
-      m(
-        'button#transcript-undo',
-        {
-          disabled: !undo || Boolean(Transcript.busy),
-          title: undoTitle,
-          onclick: undoCut,
-        },
-        [m('i.material-icons', { 'aria-hidden': 'true' }, 'undo'), ' Undo']
       ),
     ])
   },
@@ -388,17 +366,10 @@ export const TranscriptPanel = {
     const id = projectId()
     const count = Transcript.words.length
     const last = Transcript.last
-    return m('.captionspanel.transcriptpanel#panel-transcript', {
-      onkeydown: e => {
-        const z = e.key === 'z' || e.key === 'Z'
-        if (!z || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
-        e.preventDefault()
-        undoCut()
-      },
-    }, [
+    return m('.captionspanel.transcriptpanel#panel-transcript', [
       m('.captionshead', [
         m('h3', `Transcript${count ? ` (${plural(count, 'word')})` : ''}`),
-        count || Transcript.undos.length ? m(Actions) : null,
+        count ? m(Actions) : null,
       ]),
 
       !id ? m('p.captionsnote', 'Choose a project on the Source stage to edit it by what is said.') : null,
@@ -439,8 +410,8 @@ export const TranscriptPanel = {
             m(
               'p.captionsnote#transcript-hint',
               // One sentence whatever is selected, and under the words: a
-              // line over them that changed as a drag began moved them under
-              // the pointer.
+              // line over them that changes with the selection moves them
+              // under the pointer mid-drag.
               'Select words — drag across them, double-click one, or click one and shift-click another — then Delete, Backspace or Cut takes them out of the timeline, and Escape lets go. Click a word to play from it.'
             ),
           ]

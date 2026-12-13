@@ -14,6 +14,7 @@ The captions and the words in the Text lane under the clips are the tools' subje
 | --- | --- |
 | Tab, then Enter or Space | reach a tool and choose it: each tool is a button |
 | S | split the clip under the playhead (see [Cut](#cut)) |
+| Ctrl+Z, or Cmd+Z on a Mac | take back the last edit ([Undo](editing-by-text.md#undo)); **Undo** at the end of the line under the rail does the same |
 | ← and → | move the playhead 5 seconds back or on |
 | Home and End | move the playhead to the start or the end |
 | Space | play or pause, unless the keyboard has just moved to a button |
@@ -58,7 +59,7 @@ The panels either side of the viewer and the timeline are closed, and the timeli
 
 ## Move
 
-The two arrows. It drags a clip to another place in the order; the timeline closes up behind it.
+The two arrows. It drags a clip to another place in the order; the timeline closes up behind it. A clip dragged off the timeline and let go is removed.
 
 - **Mouse:** drag the clip and let go where it should go.
 - **Touch:** the same drag, with a finger.

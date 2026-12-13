@@ -27,7 +27,7 @@ too little of a phone's height to use.
   trimmed by it, and one with nothing left is dropped; those after it move up.
   A caption that loses words says the words it has left: [A caption's
   words](#a-captions-words).
-- **Ctrl+Z** (**Cmd+Z** on a Mac) or **Undo** takes back the last cut:
+- **Ctrl+Z** (**Cmd+Z** on a Mac) or **Undo** takes back the last edit:
   [Undo](#undo).
 - **Click** a word to put the playhead where it starts. The word under the
   playhead is underlined as the timeline plays. **Escape** lets go of a
@@ -67,20 +67,23 @@ its own suite.
 
 ## Undo
 
-**Ctrl+Z** (**Cmd+Z** on a Mac) in the Transcript panel, or its **Undo**
-button, takes back the last cut: the timeline, the captions and the words
-come back as they were before it, as one edit, and the words it took come
-back selected, so **Delete** would cut them again. Up to ten cuts are undone
-one at a time, the last first.
+**Ctrl+Z** (**Cmd+Z** on a Mac), or **Undo** at the end of the line under
+the rail, takes back the last edit to the timeline: the timeline, the
+captions and the words come back as they were before it, as one edit. The
+words a cut took come back selected, so **Delete** would cut them again. Up
+to ten edits are undone one at a time, the last first, and the button's
+title names the one it would take back.
 
-Undo covers the cuts made in the Transcript panel, and nothing else. It
+Undo covers a cut made in the Transcript panel and each edit in the table
+under [Words follow the picture](#words-follow-the-picture): a trim, a move,
+a slip, a slide, a roll, a split, a clip added and a clip dragged off. It
 takes one back only while nothing else has changed the timeline, the
-captions or the words since: an edit with the timeline tools, a caption
-typed, imported or transcribed, a restored draft, or opening another
-project keeps the cuts made before it, and Undo says so. Saving is not such a
-change: a cut that has saved itself can still be undone, and the undo saves
-as the cut did. A reload forgets what could be undone, and the editor has no
-other undo.
+captions or the words since: a template's text or colour typed, a caption
+typed, imported or transcribed, an edit in the Text lane, a restored draft,
+or opening another project keeps the edits made before it, and Undo says
+so. Saving is not such a change: an edit that has saved itself can still be
+undone, and the undo saves as the edit did. A reload forgets what could be
+undone.
 
 ## Words follow the picture
 

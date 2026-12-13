@@ -323,7 +323,7 @@ test.describe('the transcript', () => {
 test.describe('undo', () => {
   /** Ctrl+Z at a desk; the Undo button on a phone, which has no keys. */
   const undo = page =>
-    phone() ? page.locator('#transcript-undo').click() : page.keyboard.press('Control+z')
+    phone() ? page.locator('#undo').click() : page.keyboard.press('Control+z')
 
   test('Undo puts back what a cut took: the words, the clips and the captions', async ({
     authedPage,
@@ -338,7 +338,7 @@ test.describe('undo', () => {
     await withProject(request, token, COLOUR, async project => {
       await transcribed(request, token, project)
       await openTranscript(authedPage, project)
-      await expect(authedPage.locator('#transcript-undo')).toBeDisabled()
+      await expect(authedPage.locator('#undo')).toBeDisabled()
 
       await words(authedPage).nth(1).dblclick()
       await expect(going(authedPage)).toHaveText(['two'])
@@ -360,21 +360,22 @@ test.describe('undo', () => {
       await undo(authedPage)
       await expect(words(authedPage)).toHaveText(['One', 'two', 'three', 'four', 'five', 'six'])
       await expect(authedPage.locator('#timeline .clip')).toHaveCount(2)
-      await expect(authedPage.locator('#transcript-undo')).toBeDisabled()
+      await expect(authedPage.locator('#undo')).toBeDisabled()
       // A cut that saved itself meanwhile is saved back.
       await expect.poll(async () => (await wordsOf(request, token, project)).length).toBe(6)
     })
   })
 
-  test('a saved cut can be undone, and that saves too; another edit after a cut keeps it', async ({
+  test('a saved cut can be undone, and that saves too; a split is undone first, and another change keeps the cut', async ({
     authedPage,
     request,
     token,
   }) => {
     /**
      * Undo after a cut has saved puts the project back as it was, and that
-     * saves too. A cut followed by a trim stays: Undo takes back a cut only
-     * while nothing else has changed since.
+     * saves too. A split after a cut is taken back first. A change Undo does
+     * not hold, made after a cut, keeps it: Undo takes an edit back only while
+     * nothing else has changed since.
      */
     await withProject(request, token, COLOUR, async project => {
       await transcribed(request, token, project)
@@ -402,13 +403,23 @@ test.describe('undo', () => {
       // "two" is selected again: cut it, then split "five"'s clip at the word.
       await authedPage.keyboard.press('Delete')
       await expect(words(authedPage)).toHaveCount(5)
-      await expect(authedPage.locator('#transcript-undo')).toBeEnabled()
+      await expect(authedPage.locator('#undo')).toBeEnabled()
       await words(authedPage).nth(3).click()
       await expect.poll(() => playhead(authedPage)).toBeCloseTo(3, 1)
       await authedPage.keyboard.press('s')
       await expect(authedPage.locator('#timeline .clip')).toHaveCount(4)
+      // Mutation: drop cutAtPlayhead's Transcript.remember -- Undo does nothing, 4 clips, fails.
+      await undo(authedPage)
+      await expect(authedPage.locator('#timeline .clip')).toHaveCount(3)
+      await expect(words(authedPage)).toHaveCount(5)
+
+      // A colour typed for a clip is not an edit Undo holds, so the cut before it stays.
+      if (phone()) return
+      await authedPage.locator('#timeline .clip').first().click()
+      await authedPage.locator('#paneltab-template').click()
+      await authedPage.locator('#param-color').fill('#112233')
       // Mutation: make undoable() ignore the timeline -- enabled, fails.
-      await expect(authedPage.locator('#transcript-undo')).toBeDisabled()
+      await expect(authedPage.locator('#undo')).toBeDisabled()
     })
   })
 })
@@ -463,6 +474,14 @@ test.describe('words follow the picture', () => {
       expect(captions[0].end).toBeCloseTo(first, 3)
       expect(captions[1].start).toBeCloseTo(first, 3)
       expect(captions[1].end).toBeCloseTo(first + 3, 3)
+
+      // The trim is taken back as a cut is: the clip, "three" and the captions, saved again.
+      // Mutation: drop Transcript.remember from Transcript.follow -- Undo stays disabled, fails.
+      await authedPage.locator('#undo').click()
+      await expect(words(authedPage)).toHaveText(['One', 'two', 'three', 'four', 'five', 'six'])
+      await expect.poll(async () => (await wordsOf(request, token, project)).length).toBe(6)
+      expect((await timelineOf(request, token, project)).clips.map(c => c.duration)).toEqual([3, 3])
+      expect(await captionsOf(request, token, project)).toEqual(CAPTIONS)
     })
   })
 })

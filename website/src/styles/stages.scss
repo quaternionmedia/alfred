@@ -796,4 +796,32 @@
   .nextstephow {
     color: #9ec5ff;
   }
+
+  // Undo and the save state end the line together.
+  .nextstepundo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin-left: auto;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid #555;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    .material-icons {
+      font-size: 1rem;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    + .savestate {
+      margin-left: 0;
+    }
+  }
 }

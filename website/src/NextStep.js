@@ -131,6 +131,34 @@ export function nextStep() {
   return { text: 'Rendering: the list follows it to the end.', anchor: 'render-and-deliver' }
 }
 
+/** Undo, for the last edit to the timeline, whichever panel or tool made it. */
+const Undo = {
+  view: () => {
+    if (!Edl.edl.length && !Transcript.undos.length) return null
+    const undo = Transcript.undoable()
+    return m(
+      'button.nextstepundo#undo',
+      {
+        type: 'button',
+        disabled: !undo || Boolean(Transcript.busy),
+        title: undo
+          ? `Take back ${undo.took.what}: the timeline, the captions and the words ` +
+            'as they were before it (Ctrl+Z or Cmd+Z)'
+          : Transcript.undos.length
+            ? 'The timeline, the captions or the words changed since the last edit, so it stays'
+            : 'Nothing to undo yet',
+        onclick: () => {
+          Transcript.undo()
+          // Words an undo brings back selected take the keys, so Delete cuts them again.
+          const text = Transcript.selection && document.getElementById('transcript-text')
+          if (text) text.focus({ preventScroll: true })
+        },
+      },
+      [m('i.material-icons', { 'aria-hidden': 'true' }, 'undo'), 'Undo']
+    )
+  },
+}
+
 export const NextStep = {
   view: () => {
     const step = nextStep()
@@ -153,6 +181,7 @@ export const NextStep = {
         },
         'How?'
       ),
+      m(Undo),
       m(SaveState, { clips: Edl.edl.length }),
     ])
   },
