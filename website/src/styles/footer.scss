@@ -1,9 +1,9 @@
 footer {
   flex-shrink: 0;
   margin: 15px;
-  background: var(--grey);
+  background: var(--ground);
   font-size: 14px;
-  color: var(--grey5);
+  color: var(--muted);
   .text {
     display: inline;
   }
@@ -13,7 +13,7 @@ footer {
   // Readable on the dark bar; the browser's blue was not.
   a,
   a:visited {
-    color: #9ec5ff;
+    color: var(--link);
   }
   // The documentation links share a line with the session link and the
   // project link, so each is set apart by a separator and a little air.
@@ -22,7 +22,7 @@ footer {
   }
   .sep {
     padding: 0 0.35em;
-    color: var(--grey4);
+    color: var(--muted);
   }
   // The session link is a footer link like the others. It was styled as the
   // header's link it once was -- 28 pixels, and below 1026 pixels lifted out

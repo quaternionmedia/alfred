@@ -6,10 +6,13 @@ import { Account, Login, Logout } from './Login'
 import { User } from './User'
 import { Layout } from './Components'
 import { Otto } from './Otto'
+import { Theme } from './theme'
 // Same as the logo in Menu.js: the default import is not a URL string.
 const ICON = new URL('./assets/al-white.svg', import.meta.url).href
 
 var state = require('./Globals').state
+
+Theme.start()
 
 defaults.transition = 'zoom'
 defaults.theme.ok = 'ui positive button'

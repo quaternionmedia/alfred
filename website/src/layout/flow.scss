@@ -100,17 +100,17 @@ body > .stagerail {
   .flowswitchitem {
     min-height: 1.9rem;
     padding: 0 0.8rem;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 4px;
-    background: #222;
-    color: #d8d8d8;
+    background: var(--sunken);
+    color: var(--ink);
     font: inherit;
     font-size: 0.85rem;
     cursor: pointer;
 
     &.active {
-      border-color: #f2aa4c;
-      color: #f2aa4c;
+      border-color: var(--accent);
+      color: var(--accent);
     }
   }
 }

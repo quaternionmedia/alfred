@@ -6,7 +6,7 @@
 // arrangement legible and what the appearance tests assert alignment against.
 
 $gutter: 0.75rem;
-$rule: 1px solid #2e2e2e;
+$rule: 1px solid var(--line);
 
 .viewer,
 .transport,
@@ -68,7 +68,7 @@ $rule: 1px solid #2e2e2e;
   }
 
   .viewersettingslabel {
-    color: #9a9a9a;
+    color: var(--muted);
     font-size: 0.75rem;
   }
 }
@@ -195,21 +195,21 @@ $rule: 1px solid #2e2e2e;
   align-items: center;
   gap: 0.2rem;
   margin-left: auto;
-  color: #9a9a9a;
+  color: var(--muted);
 
   .material-icons {
     font-size: 1.1rem;
   }
 
   &.saved .material-icons {
-    color: #7fbf7f;
+    color: var(--ok);
   }
 
   &.failed,
   &.changed,
   &.held,
   &.unsaved {
-    color: #f2aa4c;
+    color: var(--accent);
   }
 }
 
@@ -279,7 +279,7 @@ $rule: 1px solid #2e2e2e;
   padding: 0.2rem;
   border: $rule;
   border-radius: 4px;
-  background: #161616;
+  background: var(--surface);
 
   // The timeline tools flow: as many to a row as the box they are in holds,
   // so a strip lays them in one row and a column wraps them at its width.
@@ -295,7 +295,7 @@ $rule: 1px solid #2e2e2e;
     line-height: 1;
 
     &:hover {
-      background: #262626;
+      background: var(--sunken);
     }
   }
 
@@ -335,7 +335,7 @@ $rule: 1px solid #2e2e2e;
   height: 24px;
   margin: 2px;
   padding: 0.25rem;
-  border: 1px solid #393939;
+  border: 1px solid var(--line);
   border-radius: 3px;
   background: transparent;
   color: inherit;
@@ -344,18 +344,18 @@ $rule: 1px solid #2e2e2e;
   cursor: pointer;
 
   &:hover {
-    background: #262626;
+    background: var(--sunken);
   }
 
   // The chosen tool is the only one with a fill.
   &.active {
-    background: #393939;
+    background: var(--line);
   }
 
   // Where the keyboard is, visibly: a button that cannot be seen to have the
   // focus is barely more reachable than one that cannot take it.
   &:focus-visible {
-    outline: 2px solid #f2aa4c;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 
@@ -442,12 +442,12 @@ $rule: 1px solid #2e2e2e;
 // A still and a sound read as what they are, beside the video clips.
 #timeline .clip.image,
 #bin .binclip.image {
-  background-color: #2d3a7a;
+  background-color: var(--clip-image);
 }
 
 #timeline .clip.audio,
 #bin .binclip.audio {
-  background-color: #1f4a52;
+  background-color: var(--clip-audio);
 }
 
 // ---- the bin: what can go on the timeline --------------------------------
@@ -505,8 +505,8 @@ $rule: 1px solid #2e2e2e;
 
   &:hover,
   &:focus-visible {
-    border-color: #f2aa4c;
-    color: #f2aa4c;
+    border-color: var(--accent);
+    color: var(--accent);
   }
 }
 
@@ -526,8 +526,8 @@ $rule: 1px solid #2e2e2e;
   padding: 0.5rem;
   border: $rule;
   border-radius: 4px;
-  background: #161616;
-  color: #d8d8d8;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 0.8rem;
   text-align: left;
 
@@ -537,7 +537,7 @@ $rule: 1px solid #2e2e2e;
     font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #8f8f8f;
+    color: var(--muted);
 
     .paramclip {
       text-transform: none;
@@ -551,9 +551,9 @@ $rule: 1px solid #2e2e2e;
   input[type='number'] {
     min-width: 0;
     padding: 0.25rem 0.35rem;
-    background: #101010;
+    background: var(--ground);
     color: inherit;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
     font: inherit;
   }
@@ -598,22 +598,22 @@ $rule: 1px solid #2e2e2e;
 
   .paramreset {
     padding: 0.15rem 0.4rem;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
-    background: #222;
+    background: var(--sunken);
     color: inherit;
     font: inherit;
     cursor: pointer;
 
     &:hover {
-      border-color: #f2aa4c;
+      border-color: var(--accent);
     }
   }
 
   .paramproblem {
     grid-column: 1 / -1;
     margin: 0.2rem 0 0;
-    color: #d98a8a;
+    color: var(--problem);
   }
 }
 
@@ -633,7 +633,7 @@ $rule: 1px solid #2e2e2e;
   padding: 1rem;
   text-align: center;
   font-size: 0.85rem;
-  color: #9a9a9a;
+  color: var(--muted);
 }
 
 .preview.empty p {
@@ -642,13 +642,13 @@ $rule: 1px solid #2e2e2e;
 
 .preview.empty .emptyhint {
   font-size: 0.8rem;
-  color: #7a7a7a;
+  color: var(--muted);
 }
 
 .preview.unrenderable i,
 .preview.busy i {
   font-size: 1.6rem;
-  color: #d2a24c;
+  color: var(--warn);
 }
 
 // The playhead is the subject of this row, so the play control is the one

@@ -6,7 +6,7 @@
   z-index: 10;
   top: 0;
   left: 0;
-  background-color: #111;
+  background-color: var(--ground);
   overflow-x: hidden;
   transition: 0.5s;
   padding-top: 60px;
@@ -16,13 +16,13 @@
   padding: 8px 8px 8px 32px;
   text-decoration: none;
   font-size: 25px;
-  color: #aaa;
+  color: var(--muted);
   display: block;
   transition: 0.3s;
 }
 
 .menu div:hover, .menu i:hover {
-  color: #ddd;
+  color: var(--ink);
 }
 
 .menu .closebtn {

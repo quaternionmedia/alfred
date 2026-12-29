@@ -6,25 +6,25 @@
   .sculptnote {
     margin: 0 0 0.5rem;
     font-size: 0.8rem;
-    color: #d8a860;
+    color: var(--warn);
   }
 
   .sculptjob {
     margin: 0 0 0.5rem;
     font-size: 0.8rem;
-    color: #8f8f8f;
+    color: var(--muted);
 
     &.done {
-      color: #7bbf7b;
+      color: var(--ok);
     }
 
     &.failed {
-      color: #e07070;
+      color: var(--problem);
     }
 
     // A run that made no draft: finished, and not what was asked for.
     &.none {
-      color: #f2aa4c;
+      color: var(--accent);
     }
 
     p {
@@ -34,7 +34,7 @@
     .sculptnotes {
       margin: 0.2rem 0 0;
       padding-left: 1.1rem;
-      color: #8f8f8f;
+      color: var(--muted);
     }
   }
 }
@@ -48,7 +48,7 @@
 
 .recipe {
   padding: 0.35rem 0;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--line);
 
   .recipehead {
     display: flex;
@@ -80,18 +80,18 @@
 
   .recipelabel {
     font-weight: 600;
-    color: #e6e6e6;
+    color: var(--ink);
   }
 
   .recipemine {
     font-size: 0.7rem;
-    color: #f2aa4c;
+    color: var(--accent);
   }
 
   .recipeabout {
     margin: 0.15rem 0 0 1.6rem;
     font-size: 0.78rem;
-    color: #9a9a9a;
+    color: var(--muted);
   }
 
   .recipeknobs {
@@ -114,7 +114,7 @@
   }
 
   .recipeknobtext {
-    color: #9a9a9a;
+    color: var(--muted);
   }
 }
 
@@ -123,7 +123,7 @@
 .recipeeditor {
   margin: 0.5rem 0;
   padding: 0.5rem;
-  border: 1px solid #333;
+  border: 1px solid var(--line);
   border-radius: 4px;
 
   h4 {
@@ -155,11 +155,11 @@
   }
 
   .recipeknobtext {
-    color: #9a9a9a;
+    color: var(--muted);
   }
 
   .sculptnote.ok {
-    color: #8fcf8f;
+    color: var(--ok);
   }
 }
 
@@ -171,10 +171,10 @@
 
 .step {
   padding: 0.3rem 0;
-  border-top: 1px solid #262626;
+  border-top: 1px solid var(--line);
 
   &.refused {
-    background: rgba(217, 138, 138, 0.08);
+    background: color-mix(in srgb, var(--problem) 8%, transparent);
   }
 
   .stephead {
@@ -185,13 +185,13 @@
   }
 
   .stepnumber {
-    color: #9a9a9a;
+    color: var(--muted);
     font-size: 0.78rem;
   }
 
   .stepkind {
     font-size: 0.7rem;
-    color: #f2aa4c;
+    color: var(--accent);
   }
 
   .stepactions {
@@ -208,7 +208,7 @@
   .stepabout {
     margin: 0.15rem 0 0 1.4rem;
     font-size: 0.75rem;
-    color: #9a9a9a;
+    color: var(--muted);
   }
 
   .stepparams {
@@ -220,7 +220,7 @@
 
   .stepproblem {
     margin: 0.3rem 0 0 1.4rem;
-    color: #d98a8a;
+    color: var(--problem);
     font-size: 0.8rem;
   }
 }
@@ -236,7 +236,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.25rem 0;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--line);
 
   .draftopen {
     flex: 1 1 auto;
@@ -248,13 +248,13 @@
     border: 1px solid transparent;
     border-radius: 4px;
     background: transparent;
-    color: #e6e6e6;
+    color: var(--ink);
     font: inherit;
     text-align: left;
     cursor: pointer;
 
     &:hover {
-      border-color: #3a3a3a;
+      border-color: var(--line);
     }
   }
 
@@ -267,7 +267,7 @@
     flex-wrap: wrap;
     gap: 0.6rem;
     font-size: 0.72rem;
-    color: #8f8f8f;
+    color: var(--muted);
   }
 }
 
@@ -283,7 +283,7 @@
   h4 {
     margin: 0 0 0.2rem;
     font-size: 0.8rem;
-    color: #b0b0b0;
+    color: var(--ink);
   }
 
   .draftagain {
@@ -295,7 +295,7 @@
   // A dropped draft is not opened: nothing of it is left to open.
   .draft.dropped .draftopen {
     cursor: default;
-    color: #a0a0a0;
+    color: var(--muted);
 
     &:hover {
       border-color: transparent;

@@ -1,18 +1,18 @@
 // The desktop workspace (shell.js, workspace.js): the bar above it, the dock,
-// and Golden Layout's dark theme adjusted to alfred's palette. Loaded after
+// and Golden Layout's dark theme redrawn in alfred's colours. Loaded after
 // golden-layout.css, so these win over the theme's own rules.
 //
-// The palette is the editor's: a near-black ground, panels the grey of the
-// stage panels, hairline rules, and the one amber for what is current.
+// The colours are theme.css's: the ground behind the panels, hairline rules,
+// and the one accent for what is current.
 
-$ground: #101010;
-$panel: #161616;
-$bar: #1b1b1b;
-$rule: #2e2e2e;
-$edge: #3a3a3a;
-$text: #d8d8d8;
-$muted: #9a9a9a;
-$accent: #f2aa4c;
+$ground: var(--ground);
+$panel: var(--surface);
+$bar: var(--sunken);
+$rule: var(--line);
+$edge: var(--line);
+$text: var(--ink);
+$muted: var(--muted);
+$accent: var(--accent);
 
 // ---- the page: header, bar, dock, footer --------------------------------
 
@@ -63,8 +63,8 @@ $accent: #f2aa4c;
   padding: 0.3rem 0.8rem;
   border: 1px solid $edge;
   border-radius: 3px;
-  background: #222;
-  color: #e6e6e6;
+  background: var(--sunken);
+  color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
@@ -97,7 +97,7 @@ $accent: #f2aa4c;
   background: $bar;
   border: 1px solid $edge;
   border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 6px 18px color-mix(in srgb, black 40%, transparent);
 }
 
 .panelsitem {
@@ -117,8 +117,8 @@ $accent: #f2aa4c;
 
   &:hover,
   &:focus-visible {
-    background: #2a2a2a;
-    color: #fff;
+    background: var(--sunken);
+    color: var(--ink);
     outline: none;
   }
 
@@ -129,7 +129,7 @@ $accent: #f2aa4c;
 
 .panelsstate {
   font-size: 0.75rem;
-  color: #8f8f8f;
+  color: var(--muted);
 }
 
 .panelsdivider {
@@ -179,12 +179,12 @@ $accent: #f2aa4c;
     background: transparent;
     box-shadow: none;
     color: $muted;
-    font-family: Verdana, Geneva, sans-serif;
+    font-family: var(--font-body);
     font-size: 12px;
     line-height: 18px;
 
     &:hover {
-      color: #e6e6e6;
+      color: var(--ink);
     }
 
     // In front: the panel's own grey, joined to the panel, amber along the top.
@@ -192,7 +192,7 @@ $accent: #f2aa4c;
       background: $panel;
       border-color: $rule;
       box-shadow: inset 0 2px 0 $accent;
-      color: #ededed;
+      color: var(--ink);
       padding-bottom: 4px;
     }
 
@@ -210,7 +210,13 @@ $accent: #f2aa4c;
 
   // The panel last chosen reads as such, more quietly than the one in front.
   .lm_header .lm_tab.lm_focused .lm_title {
-    color: #fff;
+    color: var(--ink);
+  }
+
+  // Golden Layout's marks are white pictures.
+  .lm_close_tab,
+  .lm_controls > * {
+    filter: var(--picture-filter);
   }
 
   .lm_controls {
@@ -233,7 +239,7 @@ $accent: #f2aa4c;
 
   .lm_dropTargetIndicator {
     outline: 1px dashed $accent;
-    box-shadow: inset 0 0 30px rgba(242, 170, 76, 0.35);
+    box-shadow: inset 0 0 30px color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
   .lm_dropTargetIndicator .lm_inner {
@@ -248,8 +254,8 @@ $accent: #f2aa4c;
 }
 
 .lm_dragProxy .lm_header .lm_tab {
-  font-family: Verdana, Geneva, sans-serif;
-  color: #ededed;
+  font-family: var(--font-body);
+  color: var(--ink);
   background: $panel;
 }
 
@@ -335,5 +341,5 @@ $accent: #f2aa4c;
   margin: 0.25rem 0;
   font-size: 0.8rem;
   line-height: 1.45;
-  color: #8f8f8f;
+  color: var(--muted);
 }

@@ -2,15 +2,15 @@
 table {
   padding: 0.5em;
   border-radius: 1em;
-  background-color: var(--grey1);
+  background-color: var(--ground);
   width: 100%;
 }
 
 //------------------ TABLE HEAD ----------------------------------//
 th {
   padding: 0.5em;
-  background-color: var(--purp1);
-  color: var(--grey7);
+  background-color: var(--line);
+  color: var(--ink);
   position: sticky;
   top: 0;
 }
@@ -25,17 +25,17 @@ th:last-child {
 
 //------------------ TABLE ROWS ----------------------------------//
 tr:nth-child(odd) {
-  background-color: var(--grey2);
-  color: var(--grey6);
+  background-color: var(--surface);
+  color: var(--ink);
 }
 
 tr:nth-child(even) {
-  background-color: var(--grey3);
-  color: var(--grey6);
+  background-color: var(--sunken);
+  color: var(--ink);
 }
 
 tr:hover {
-  background-color: var(--purp1);
+  background-color: var(--line);
 }
 
 //------------------ TABLE DATA ----------------------------------//
@@ -45,12 +45,12 @@ td {
 
 td > .material-icons {
   cursor: pointer;
-  color: var(--grey5);
+  color: var(--muted);
 }
 
 td > .material-icons:hover {
   cursor: pointer;
-  color: var(--grey7);
+  color: var(--ink);
 }
 
 tr:first-child > td:first-of-type {
