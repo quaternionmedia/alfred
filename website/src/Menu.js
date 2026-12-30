@@ -5,6 +5,7 @@ import m from 'mithril'
 // the idiom Parcel 2 documents for ESM, and it resolves to a string.
 const LOGO = new URL('./assets/alWhite.png', import.meta.url).href
 import './styles/menu.scss'
+import { Theme } from './theme'
 
 export const Menu = {
   // `links`: a component for the row beside the logo, where a layout gives one.
@@ -32,6 +33,15 @@ export const Menu = {
         )
       ),
       m('nav.menuLinks', links ? m(links) : m(Links)),
+      m(
+        'button#scheme-button.schemebutton',
+        {
+          type: 'button',
+          onclick: Theme.swap,
+          title: `Draw the page in the ${Theme.other()} colours`,
+        },
+        Theme.other() === 'light' ? 'Light' : 'Dark'
+      ),
     ]),
 }
 

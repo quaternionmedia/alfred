@@ -47,11 +47,27 @@ test.describe('navigation', () => {
      * Below 1026 pixels the header had a menu button, which opened its links
      * as a drawer over the editor -- and once the rail had taken every link,
      * it opened an empty one. The only control in a phone's header did
-     * nothing.
+     * nothing. The one button here changes the page's colours, and says so.
      */
     await authedPage.goto('/')
-    await expect(authedPage.locator('header a, header button')).toHaveCount(1)
+    await expect(authedPage.locator('header a')).toHaveCount(1)
+    await expect(authedPage.locator('header button')).toHaveCount(1)
+    await expect(authedPage.locator('header #scheme-button')).toHaveText('Light')
     await expect(authedPage.locator('header #home-link img')).toHaveAttribute('alt', 'Alfred')
+  })
+
+  test('the page opens dark, and the light colours are kept for the next visit', async ({ authedPage }) => {
+    // Mutations: open in light -- the first ground is wrong; drop the
+    // `setItem` from theme.js -- the reload is dark again.
+    const ground = () => authedPage.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    await authedPage.goto('/')
+    expect(await ground()).toBe('rgb(13, 17, 24)')
+    await authedPage.locator('#scheme-button').click()
+    expect(await ground()).toBe('rgb(243, 244, 247)')
+    await expect(authedPage.locator('#scheme-button')).toHaveText('Dark')
+    await authedPage.reload()
+    await expect(authedPage.locator('#scheme-button')).toHaveText('Dark')
+    expect(await ground()).toBe('rgb(243, 244, 247)')
   })
 
   test('the session link sits with the links beside it, at their size', async ({ authedPage }) => {

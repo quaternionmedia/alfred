@@ -1,7 +1,7 @@
 .renderVideo {
   display: flex;
   height: 40vh;
-  border: 0.5em var(--purp1) solid;
+  border: 0.5em var(--line) solid;
   margin-left: auto;
   margin-right: auto;
   border-radius: 0.5em;
@@ -16,11 +16,11 @@
 
 //------------------ RENDER TABLE HEADER ----------------------------------//
 .rendTableHead {
-  background-color: var(--purp1);
+  background-color: var(--line);
 }
 
 .rendTableHead > th {
-  color: var(--grey7);
+  color: var(--ink);
 }
 
 .rendTableHead:first-of-type {

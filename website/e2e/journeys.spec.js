@@ -102,7 +102,7 @@ test.describe('settings that say what they set', () => {
     )
   })
 
-  test('the footer links read on the dark bar', async ({ authedPage }) => {
+  test("the footer links are the palette's link colour", async ({ authedPage }) => {
     await authedPage.goto('/')
     const colour = await authedPage
       .locator('footer a.docLink')
@@ -110,6 +110,6 @@ test.describe('settings that say what they set', () => {
       .evaluate(a => getComputedStyle(a).color)
     // Not the browser's link blue.
     expect(colour).not.toBe('rgb(0, 0, 238)')
-    expect(colour).toBe('rgb(158, 197, 255)')
+    expect(colour).toBe('rgb(116, 168, 246)')
   })
 })

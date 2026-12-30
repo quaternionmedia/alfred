@@ -30,7 +30,7 @@ export function ScaleBar() {
       // It was a `padding-left` percentage, which is of the toolbar's width,
       // not the bar's: the thumb ran past the bar's end.
       const at = Math.min(1, Math.max(0, inverseLog(state.scale())))
-      return m('.slider#scale', {min: 1, max: 100, style: {'--at': at, 'background-color': '#393939'}})
+      return m('.slider#scale', {min: 1, max: 100, style: {'--at': at, 'background-color': 'var(--line)'}})
     },
     oncreate: (vnode) => {
       const slider = interact(vnode.dom)

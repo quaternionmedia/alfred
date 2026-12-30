@@ -8,7 +8,7 @@
 
 .addButton > a {
   cursor: pointer;
-  background-color: var(--purp1);
+  background-color: var(--line);
   padding: 0.7em;
   border-radius: 1em;
   text-align: center;
@@ -16,11 +16,11 @@
   text-decoration: none;
   font-weight: bold;
   font-size: 1.2em;
-  color: var(--grey6);
+  color: var(--ink);
 }
 .addButton > a:hover {
-  background-color: var(--grey6);
-  color: var(--grey0);
+  background-color: var(--ink);
+  color: var(--surface);
 }
 
 //------------------ PROJECT CONTAINER ----------------------------------//
@@ -37,11 +37,11 @@
 
 //------------------ PROJECT TABLE HEADER ----------------------------------//
 .projTableHead {
-  background-color: var(--purp1);
+  background-color: var(--line);
 }
 
 .projTableHead > th {
-  color: var(--grey7);
+  color: var(--ink);
 }
 
 .projTableHead:first-of-type {
@@ -56,10 +56,10 @@
 //------------------ TABLE CONTAINER ----------------------------------//
 .projTableContainer {
   max-height: 800px;
-  border: 0.7em var(--grey1) solid;
+  border: 0.7em var(--ground) solid;
   border-bottom-left-radius: 1em;
   border-bottom-right-radius: 1em;
-  background-color: var(--grey1);
+  background-color: var(--ground);
   overflow: auto;
 }
 

@@ -12,5 +12,5 @@
 .timerange-value {
   position: absolute;
   top: -1.5em;
-  color: #aaa;
+  color: var(--muted);
 }

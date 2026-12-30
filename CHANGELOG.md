@@ -96,6 +96,13 @@ accepted are now refused, and a production stack needs its own signing key.
 
 ### Changed
 
+- **The page is drawn in the corpus's palette and font**, as every QM
+  application's window is, and in a light scheme beside the dark one: a
+  button in the header changes it, and the browser keeps the choice. Every
+  colour is a token of `website/src/theme.css`, held to qm's `ci/palette.py`
+  by `palette.spec.js`; a clip, a cue and a selection keep a fill of alfred's
+  own in both schemes. The panels still give way to the stage flow under
+  1024 pixels, where a timeline has too little room beside a library.
 - **Open in joe, open in looksatwords.** A transcribed timeline's job line
   offers the audio engine's own page, and the transcript's reading offers
   the reading on the language engine's page, each in a new tab, by the id

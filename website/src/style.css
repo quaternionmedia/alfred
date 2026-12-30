@@ -1,31 +1,5 @@
-/* dark mode style guide:
-background: #222
-text: #aaa
-base: #3E188F
-structural: #46346E
-edge: #b4a0df
-ghost: #444
-border: #210D4D
-hover: #393939
-other: #4F1FB8, #7059A2
-gentle highlight: #2b2b2b
-medium highlight: #67539177
-highlight with transparency: #777a
-recessed: #101010
-*/
-
-:root {
-  --grey0: #151515;
-  --grey1: #222222;
-  --grey2: #3d3d3d;
-  --grey3: #515151;
-  --grey4: #838383;
-  --grey5: #aaaaaa;
-  --grey6: #d4d4d4;
-  --grey7: #eeeeee;
-  --purp0: #675391;
-  --purp1: #46346e;
-}
+/* Colours and fonts are tokens, all of them theme.css's. */
+@import './theme.css';
 
 /* The page is a column exactly as tall as the window, whose regions scroll
    inside themselves. `body { height: 100% }` meant the window only in quirks
@@ -47,9 +21,9 @@ h4 {
 }
 
 body {
-  font-family: Verdana, Geneva, sans-serif;
-  background: var(--grey1);
-  color: #aaa;
+  font-family: var(--font-body);
+  background: var(--ground);
+  color: var(--ink);
   width: 100%;
   height: 100%;
   margin: 0;
@@ -66,7 +40,7 @@ body {
    `:where()` leaves the specificity what it was, so the editor's classes
    (`.editor` is a grid) still win over it. */
 section:where(:not([class^='lm_'])) {
-  background-color: var(--grey0);
+  background-color: var(--surface);
   display: flex;
   flex-direction: column;
   flex-grow: 1;
@@ -82,7 +56,7 @@ section:where(:not([class^='lm_'])) {
   max-height: -webkit-fill-available;
   object-fit: contain;
   background-size: cover;
-  border: solid #aaa;
+  border: solid var(--line);
   border-width: 1px;
 }
 .bkg {
@@ -96,10 +70,10 @@ section:where(:not([class^='lm_'])) {
   /* display: flex; */
   display: -webkit-inline-box;
   overflow: auto;
-  border: 1px solid #46346e;
+  border: 1px solid var(--line);
   border-radius: 1em;
   padding: 1em;
-  background-color: #101010;
+  background-color: var(--ground);
   height: fit-content;
 }
 .clip {
@@ -112,10 +86,10 @@ section:where(:not([class^='lm_'])) {
   margin: 5px;
   margin-left: 0px;
   margin-right: 0px;
-  background-color: #3e188f;
-  color: #ccc;
+  background-color: var(--clip);
+  color: var(--item-ink);
   border-radius: 0.5em;
-  border: 1px solid #210d4d;
+  border: 1px solid var(--clip-edge);
   box-sizing: border-box;
   /* padding: 10px; */
   touch-action: none;
@@ -128,36 +102,36 @@ section:where(:not([class^='lm_'])) {
   overflow: hidden;
 }
 .template {
-  background-color: #520e7d;
+  background-color: var(--clip-template);
 }
 .selected {
-  background-color: #4f1fb8;
-  border: solid #393939 1px;
+  background-color: var(--clip-selected);
+  border: solid var(--line) 1px;
 }
 .monitor {
   text-align: right;
   min-width: 40vw;
   max-height: 50vh;
-  border: 1px solid #210d4d;
+  border: 1px solid var(--line);
 }
 
 .project {
-  border: 1px solid #210d4d;
+  border: 1px solid var(--line);
   padding: 0.5em;
   border-radius: 1em;
-  background-color: #292929;
+  background-color: var(--sunken);
   max-height: 45vh;
 }
 .project tr:nth-child(even) {
-  background-color: #2b2b2b;
+  background-color: var(--sunken);
 }
 .project tr:hover {
-  background-color: #67539177;
+  background-color: var(--line);
 }
 .project th {
   padding: 0.5em;
-  background-color: #46346e;
-  color: #ddd;
+  background-color: var(--line);
+  color: var(--ink);
   position: sticky;
   top: -0.6em;
 }
@@ -185,8 +159,8 @@ th {
 .head {
   display: flex;
   height: 40vh;
-  background-color: black;
-  border: 1px #46346e;
+  background-color: var(--ground);
+  border: 1px var(--line);
   border-style: solid;
   margin-bottom: 0px;
   margin-left: auto;
@@ -230,10 +204,7 @@ th {
 }
 .toolbar {
   display: flex;
-  background-color: #202020;
-  /* border: #46346E;
-  border-width: 4px;
-  border-style: solid; */
+  background-color: var(--sunken);
   border-radius: 12px;
   margin-bottom: 0.5em;
   padding: 2px;
@@ -246,7 +217,7 @@ th {
   height: fit-content;
 }
 .tools i {
-  border: 1px solid #393939;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 6px;
   margin: 2px;
@@ -256,7 +227,7 @@ th {
   font-style: normal;
 }
 .tools i:hover {
-  background-color: #393939;
+  background-color: var(--line);
 }
 .tools i:active {
   animation: blinker 0.2s 1;
@@ -270,13 +241,11 @@ th {
   }
 }
 .vl {
-  /* border-left: 2px #393939;
-  height: 100%; */
   width: 25px;
 }
 select {
-  color: #aaa;
-  background-color: #210d4d;
+  color: var(--muted);
+  background-color: var(--sunken);
   border-radius: 0.4em;
   margin: auto;
 }
@@ -288,7 +257,7 @@ select {
   width: 100%;
   height: 0.4em;
   margin: auto 1em auto;
-  background-color: #46346e;
+  background-color: var(--line);
   border-radius: 0.5em;
   box-sizing: border-box;
   font-size: 1em;
@@ -306,7 +275,7 @@ select {
 
   width: 2em;
   height: 2em;
-  border: solid 0.1em #b4a0df;
+  border: solid 0.1em var(--accent);
   border-radius: 1em;
   background-color: inherit;
 
@@ -325,7 +294,7 @@ select {
 }
 
 .resizable {
-  background: white;
+  background: var(--item-ink);
   width: 100px;
   height: 100px;
   position: absolute;
@@ -336,7 +305,7 @@ select {
 .resizable .resizers {
   width: 100%;
   height: 100%;
-  border: 1px solid #4286f4;
+  border: 1px solid var(--link);
   box-sizing: border-box;
 }
 
@@ -344,8 +313,8 @@ select {
   width: 10px;
   height: 10px;
   border-radius: 50%; /*magic to turn square into circle*/
-  background: white;
-  border: 1px solid #4286f4;
+  background: var(--item-ink);
+  border: 1px solid var(--link);
   position: absolute;
 }
 .sortable {
@@ -357,7 +326,7 @@ select {
 }
 .ghost {
   opacity: 0.5;
-  background: #210d4d;
+  background: var(--sunken);
 }
 
 .clip p {
@@ -370,7 +339,7 @@ select {
   width: 2px;
   height: 100%;
   top: 0px;
-  background-color: #b4a0df;
+  background-color: var(--accent);
   position: absolute;
 }
 
@@ -379,24 +348,24 @@ select {
   height: 20px;
 }
 ::-webkit-scrollbar-track {
-  background-color: #000;
+  background-color: var(--ground);
 }
 ::-webkit-scrollbar-track-piece {
-  background-color: #000;
+  background-color: var(--ground);
 }
 ::-webkit-scrollbar-thumb {
   height: 50px;
-  background-color: #444;
+  background-color: var(--line);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #666;
+  background-color: var(--muted);
 }
 ::-webkit-scrollbar-corner {
-  background-color: #666;
+  background-color: var(--muted);
 }
 ::-webkit-resizer {
-  background-color: #888;
+  background-color: var(--muted);
 }
 ::-webkit-scrollbar-button:single-button {
   height: 20px;
@@ -404,41 +373,41 @@ select {
 ::-webkit-scrollbar-button:single-button:vertical:decrement {
   border-bottom-left-radius: 3px;
   border-bottom-right-radius: 3px;
-  background: linear-gradient(120deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(240deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(0deg, #888 30%, rgba(0, 0, 0, 0) 31%);
-  background-color: #444;
+  background: linear-gradient(120deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(240deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(0deg, var(--muted) 30%, transparent 31%);
+  background-color: var(--line);
 }
 ::-webkit-scrollbar-button:single-button:vertical:increment {
   border-top-left-radius: 3px;
   border-top-right-radius: 3px;
-  background: linear-gradient(300deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(60deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(180deg, #888 30%, rgba(0, 0, 0, 0) 31%);
-  background-color: #444;
+  background: linear-gradient(300deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(60deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(180deg, var(--muted) 30%, transparent 31%);
+  background-color: var(--line);
 }
 ::-webkit-scrollbar-button:horizontal:end:increment {
   border-top-left-radius: 3px;
   border-bottom-left-radius: 3px;
-  background: linear-gradient(210deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(330deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(90deg, #888 30%, rgba(0, 0, 0, 0) 31%);
-  background-color: #444;
+  background: linear-gradient(210deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(330deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(90deg, var(--muted) 30%, transparent 31%);
+  background-color: var(--line);
 }
 ::-webkit-scrollbar-button:horizontal:start:decrement {
   border-top-right-radius: 3px;
   border-bottom-right-radius: 3px;
-  background: linear-gradient(30deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(150deg, #888 40%, rgba(0, 0, 0, 0) 41%),
-    linear-gradient(270deg, #888 30%, rgba(0, 0, 0, 0) 31%);
-  background-color: #444;
+  background: linear-gradient(30deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(150deg, var(--muted) 40%, transparent 41%),
+    linear-gradient(270deg, var(--muted) 30%, transparent 31%);
+  background-color: var(--line);
 }
 
 form {
   padding: 1em;
-  border: 1px solid #46346e;
+  border: 1px solid var(--line);
   border-radius: 1em;
-  background-color: #393939;
+  background-color: var(--surface);
 }
 @media screen and (min-width: 769px) {
   form {
@@ -483,19 +452,18 @@ form input {
   font-size: 1.3em;
   padding: 0.5em;
   border-radius: 1em;
-  color: #aaa;
-  background-color: #46346e;
+  color: var(--ink);
+  background-color: var(--line);
   /* opacity: .8; */
-  box-shadow: -2px 2px #222;
+  box-shadow: -2px 2px var(--ground);
 }
 .button:hover {
-  /* background-color: #7059A2; */
   transition: 0.3s;
   opacity: 1;
 }
 .button:active {
-  background-color: #4f1fb8;
-  box-shadow: 0 4px #393939;
+  background-color: var(--sunken);
+  box-shadow: 0 4px var(--line);
   transform: translateY(4px);
 }
 .subform span {
@@ -514,7 +482,7 @@ form input {
   width: 30%;
 }
 .subform {
-  border: #46346e;
+  border: var(--line);
   border-width: 1px;
   border-style: solid;
   border-radius: 10px;
@@ -544,15 +512,15 @@ form input {
 /* Tooltip container */
 .tooltip {
   position: relative;
-  border-bottom: 2px dotted #67539177; /* If you want dots under the hoverable text */
+  border-bottom: 2px dotted var(--muted); /* If you want dots under the hoverable text */
 }
 
 /* Tooltip text */
 .tooltip .tooltiptext {
   visibility: hidden;
   width: 120px;
-  background-color: #111;
-  color: #ccc;
+  background-color: var(--ground);
+  color: var(--ink);
   text-align: center;
   padding: 0.4em;
   border-radius: 12px;
@@ -568,8 +536,8 @@ form input {
 }
 
 .loader {
-  border: 3px solid #444;
-  border-top: 3px solid #aaa;
+  border: 3px solid var(--line);
+  border-top: 3px solid var(--line);
   border-radius: 50%;
   width: 48px;
   height: 48px;

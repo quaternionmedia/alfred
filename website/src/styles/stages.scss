@@ -8,8 +8,8 @@
   display: flex;
   gap: 0.25rem;
   padding: 0.4rem 0.75rem;
-  background: #1b1b1b;
-  border-bottom: 1px solid #2e2e2e;
+  background: var(--sunken);
+  border-bottom: 1px solid var(--line);
   overflow-x: auto;
 
   .stage {
@@ -20,29 +20,29 @@
     border: 1px solid transparent;
     border-radius: 999px;
     background: transparent;
-    color: #9a9a9a;
+    color: var(--muted);
     font: inherit;
     font-size: 0.9rem;
     cursor: pointer;
     white-space: nowrap;
 
     &:hover {
-      color: #e6e6e6;
-      border-color: #3a3a3a;
+      color: var(--ink);
+      border-color: var(--line);
     }
 
     // The active stage is the only thing here with a fill, so the current
     // position in the flow reads at a glance without a legend.
     &.active {
-      color: #101820;
-      background: #f2aa4c;
-      border-color: #f2aa4c;
+      color: var(--ground);
+      background: var(--accent);
+      border-color: var(--accent);
     }
 
     // Where a first visit begins, until a project is open.
     &.starthere:not(.active) {
-      color: #f2aa4c;
-      border-color: #f2aa4c;
+      color: var(--accent);
+      border-color: var(--accent);
       border-style: dashed;
     }
 
@@ -94,16 +94,16 @@
 
 .stagepanel {
   padding: 0.75rem 1rem;
-  background: #161616;
-  border-bottom: 1px solid #2e2e2e;
-  color: #d8d8d8;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
 
   h3 {
     margin: 0 0 0.5rem;
     font-size: 0.85rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #8f8f8f;
+    color: var(--muted);
   }
 
   label {
@@ -136,9 +136,9 @@
   select,
   textarea {
     padding: 0.3rem 0.4rem;
-    background: #101010;
+    background: var(--ground);
     color: inherit;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
   }
 
@@ -157,16 +157,16 @@
     // be taller.
     min-height: 2rem;
     padding: 0.35rem 0.8rem;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
-    background: #222;
-    color: #e6e6e6;
+    background: var(--sunken);
+    color: var(--ink);
     font: inherit;
     line-height: 1.25;
     cursor: pointer;
 
     &:hover:not(:disabled) {
-      border-color: #f2aa4c;
+      border-color: var(--accent);
     }
 
     // A disabled action still has to look like an action, or people assume
@@ -177,9 +177,9 @@
     }
 
     &.primary {
-      background: #f2aa4c;
-      border-color: #f2aa4c;
-      color: #101820;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--ground);
     }
   }
 }
@@ -230,12 +230,12 @@
   display: flex;
   align-items: stretch;
   gap: 0.25rem;
-  border: 1px solid #2e2e2e;
+  border: 1px solid var(--line);
   border-radius: 4px;
   overflow: hidden;
 
   &.active {
-    border-color: #f2aa4c;
+    border-color: var(--accent);
   }
 
   .projectchoice {
@@ -247,7 +247,7 @@
   .projectactions {
     display: flex;
     align-items: center;
-    border-left: 1px solid #2e2e2e;
+    border-left: 1px solid var(--line);
   }
 
   // The row asking for a new name, or whether to delete: its question in
@@ -268,11 +268,11 @@
     border-radius: 0;
     min-height: 100%;
     padding: 0 0.5rem;
-    color: #9a9a9a;
+    color: var(--muted);
 
     &:hover {
-      color: #f2aa4c;
-      background: #1f1f1f;
+      color: var(--accent);
+      background: var(--surface);
     }
 
     i {
@@ -286,10 +286,10 @@
   display: flex;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: #8f8f8f;
+  color: var(--muted);
 
   .projectdraft {
-    color: #7bbf7b;
+    color: var(--ok);
   }
 }
 
@@ -313,15 +313,15 @@
   // The state of a render is the first thing to read on the row, so it gets
   // colour and the rest stays grey.
   &.failed .renderstatus {
-    color: #d98a8a;
+    color: var(--problem);
   }
 
   &.done .renderstatus {
-    color: #7bbf7b;
+    color: var(--ok);
   }
 
   &.working .renderstatus {
-    color: #f2aa4c;
+    color: var(--accent);
   }
 }
 
@@ -329,13 +329,13 @@
   display: flex;
   gap: 0.6rem;
   font-size: 0.75rem;
-  color: #8f8f8f;
+  color: var(--muted);
 }
 
 .renderdesc {
   margin-left: 0.4rem;
   font-size: 0.75rem;
-  color: #8f8f8f;
+  color: var(--muted);
 }
 
 // Progress, as a bar and a number: the bar reads at a glance down a list of
@@ -344,7 +344,7 @@
   width: 5rem;
   height: 0.45rem;
   align-self: center;
-  accent-color: #f2aa4c;
+  accent-color: var(--accent);
 }
 
 // The reason a render failed, on its own line under the row so a long ffmpeg
@@ -352,7 +352,7 @@
 .rendererror {
   flex-basis: 100%;
   font-size: 0.75rem;
-  color: #d98a8a;
+  color: var(--problem);
   overflow-wrap: anywhere;
 }
 
@@ -374,11 +374,11 @@
 
   .projectclips {
     font-size: 0.75rem;
-    color: #8f8f8f;
+    color: var(--muted);
   }
 
   &.active {
-    border-color: #f2aa4c;
+    border-color: var(--accent);
   }
 }
 
@@ -388,7 +388,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.3rem 0.6rem;
-  border: 1px solid #2e2e2e;
+  border: 1px solid var(--line);
   border-radius: 3px;
   font-size: 0.85rem;
 }
@@ -409,7 +409,7 @@
 }
 
 .mediakind {
-  color: #8f8f8f;
+  color: var(--muted);
 
   i {
     font-size: 1rem;
@@ -425,7 +425,7 @@
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
-  color: #8f8f8f;
+  color: var(--muted);
   cursor: pointer;
 
   i {
@@ -433,8 +433,8 @@
   }
 
   &:hover {
-    border-color: #3a3a3a;
-    color: #e57373;
+    border-color: var(--line);
+    color: var(--problem);
   }
 }
 
@@ -446,14 +446,14 @@
   gap: 0.3rem;
   margin: 0.2rem 0;
   font-size: 0.8rem;
-  color: #f2aa4c;
+  color: var(--accent);
 
   button {
     padding: 0.15rem 0.5rem;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
-    background: #222;
-    color: #d8d8d8;
+    background: var(--sunken);
+    color: var(--ink);
     font: inherit;
     cursor: pointer;
   }
@@ -463,14 +463,14 @@
 .mediaupload {
   margin: 0 0 0.75rem;
   padding: 0.5rem 0.6rem;
-  border: 1px dashed #3a3a3a;
+  border: 1px dashed var(--line);
   border-radius: 4px;
   font-size: 0.85rem;
-  color: #9a9a9a;
+  color: var(--muted);
 
   &.dragging {
-    border-color: #f2aa4c;
-    color: #f2aa4c;
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   .mediauploadlabel {
@@ -511,7 +511,7 @@
   overflow-wrap: anywhere;
   gap: 0.4rem;
   padding: 0.3rem 0.6rem;
-  border: 1px solid #2e2e2e;
+  border: 1px solid var(--line);
   border-radius: 3px;
   font-size: 0.85rem;
   font-family: inherit;
@@ -526,8 +526,8 @@
 
   &:hover,
   &:focus-visible {
-    border-color: #f2aa4c;
-    background: #1d1d1d;
+    border-color: var(--accent);
+    background: var(--surface);
 
     i {
       opacity: 1;
@@ -539,7 +539,7 @@
   .mediaduration {
     flex: 0 0 auto;
     white-space: nowrap;
-    color: #8f8f8f;
+    color: var(--muted);
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
   }
@@ -554,7 +554,7 @@
   gap: 0.35rem;
   margin: 0 0 0.5rem;
   font-size: 0.8rem;
-  color: #7bbf7b;
+  color: var(--ok);
 
   i {
     font-size: 1rem;
@@ -570,7 +570,7 @@
 }
 
 .delivered {
-  color: #7bbf7b;
+  color: var(--ok);
   font-size: 0.8rem;
 }
 
@@ -608,7 +608,7 @@
 
 .stageempty {
   margin: 0 0 0.75rem;
-  color: #8f8f8f;
+  color: var(--muted);
   font-size: 0.85rem;
 
   p {
@@ -619,8 +619,8 @@
   // an apology. This is the only place a primary-weight action appears without
   // the user having done anything yet.
   .generate {
-    border-color: #f2aa4c;
-    color: #f2aa4c;
+    border-color: var(--accent);
+    color: var(--accent);
   }
 }
 
@@ -631,20 +631,20 @@
   background: none;
   padding: 0;
   min-height: 0;
-  color: #f2aa4c;
+  color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
 }
 
 .stagenote {
   margin: 0 0 0.6rem;
-  color: #8f8f8f;
+  color: var(--muted);
   font-size: 0.85rem;
 }
 
 .stagewarn {
   margin: 0 0 0.75rem;
-  color: #d9c07a;
+  color: var(--warn);
   font-size: 0.85rem;
 }
 
@@ -660,7 +660,7 @@
 }
 
 .templatebody {
-  border: 1px solid #2e2e2e;
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 0.5rem;
   margin-bottom: 0.75rem;
@@ -674,7 +674,7 @@
 
 .stageerror {
   margin: 0.5rem 0 0;
-  color: #d98a8a;
+  color: var(--problem);
   font-size: 0.85rem;
 }
 
@@ -688,15 +688,15 @@
   align-items: center;
   gap: 0.5rem 0.75rem;
   padding: 0.5rem 1rem;
-  background: #2a2414;
-  border-bottom: 1px solid #4a3f22;
-  color: #e6d3a3;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn);
+  color: var(--ink);
   font-size: 0.85rem;
   flex-shrink: 0;
 
   i {
     font-size: 1.2rem;
-    color: #f2aa4c;
+    color: var(--accent);
   }
 
   .draftmessage {
@@ -706,23 +706,23 @@
   button {
     min-height: 2rem;
     padding: 0.35rem 0.8rem;
-    border: 1px solid #4a3f22;
+    border: 1px solid var(--warn);
     border-radius: 3px;
-    background: #222;
-    color: #e6e6e6;
+    background: var(--sunken);
+    color: var(--ink);
     font: inherit;
     cursor: pointer;
 
     &:hover,
     &:focus-visible {
-      border-color: #f2aa4c;
+      border-color: var(--accent);
     }
   }
 
   #draft-restore {
-    background: #f2aa4c;
-    border-color: #f2aa4c;
-    color: #101820;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--ground);
   }
 }
 
@@ -774,9 +774,9 @@
   align-items: center;
   gap: 0.25rem 0.75rem;
   padding: 0.3rem 0.75rem;
-  background: #1b1b1b;
-  border-bottom: 1px solid #2e2e2e;
-  color: #cfcfcf;
+  background: var(--sunken);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
   font-size: 0.85rem;
 
   .nextsteptext {
@@ -789,10 +789,10 @@
     align-items: center;
     gap: 0.25rem;
     padding: 0.15rem 0.6rem;
-    border: 1px solid #f2aa4c;
+    border: 1px solid var(--accent);
     border-radius: 999px;
     background: transparent;
-    color: #f2aa4c;
+    color: var(--accent);
     font: inherit;
     cursor: pointer;
 
@@ -801,13 +801,13 @@
     }
 
     &:hover {
-      color: #101820;
-      background: #f2aa4c;
+      color: var(--ground);
+      background: var(--accent);
     }
   }
 
   .nextstephow {
-    color: #9ec5ff;
+    color: var(--link);
   }
 
   // Undo and the save state end the line together.
@@ -817,7 +817,7 @@
     gap: 0.2rem;
     margin-left: auto;
     padding: 0.1rem 0.5rem;
-    border: 1px solid #555;
+    border: 1px solid var(--line);
     border-radius: 999px;
     background: transparent;
     color: inherit;

@@ -3,11 +3,11 @@
 // workspace tab on a wide screen, the Edit stage on a phone -- and style
 // nothing else.
 
-$rule: 1px solid #2e2e2e;
-$muted: #8f8f8f;
-$text: #d8d8d8;
-$accent: #f2aa4c;
-$problem: #e57373;
+$rule: 1px solid var(--line);
+$muted: var(--muted);
+$text: var(--ink);
+$accent: var(--accent);
+$problem: var(--problem);
 
 // The viewer, made the box the overlay lies over.
 .head.captioned {
@@ -39,7 +39,7 @@ $problem: #e57373;
   height: 100%;
   overflow: auto;
   padding: 0.6rem 0.9rem;
-  background: #161616;
+  background: var(--surface);
   color: $text;
   font-size: 0.85rem;
 
@@ -76,9 +76,9 @@ $problem: #e57373;
   button {
     min-height: 2rem;
     padding: 0 0.7rem;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 4px;
-    background: #222;
+    background: var(--sunken);
     color: $text;
     font: inherit;
     cursor: pointer;
@@ -86,7 +86,7 @@ $problem: #e57373;
     &.primary {
       background: $accent;
       border-color: $accent;
-      color: #101820;
+      color: var(--ground);
     }
 
     &:disabled {
@@ -109,9 +109,9 @@ $problem: #e57373;
   select,
   textarea {
     padding: 0.25rem 0.35rem;
-    background: #101010;
+    background: var(--ground);
     color: $text;
-    border: 1px solid #3a3a3a;
+    border: 1px solid var(--line);
     border-radius: 3px;
     font: inherit;
   }
@@ -279,9 +279,9 @@ $problem: #e57373;
     margin-right: 0.3rem;
     padding: 0 0.4rem;
     min-height: 1.3rem;
-    border: 1px solid #4a4a4a;
+    border: 1px solid var(--line);
     border-radius: 999px;
-    background: #202020;
+    background: var(--sunken);
     color: $muted;
     font: inherit;
     font-size: 0.7rem;
@@ -319,16 +319,16 @@ $problem: #e57373;
   .openin {
     margin-left: 0.5rem;
     font-size: 0.78rem;
-    color: #8fb8e0;
+    color: var(--link);
     white-space: nowrap;
   }
 
   .topicchip {
     padding: 0 0.5rem;
     min-height: 1.4rem;
-    border: 1px solid #4a4a4a;
+    border: 1px solid var(--line);
     border-radius: 999px;
-    background: #202020;
+    background: var(--sunken);
     color: $text;
     font: inherit;
     font-size: 0.72rem;
@@ -348,7 +348,7 @@ $problem: #e57373;
       color: $problem;
       text-decoration: line-through;
       text-decoration-thickness: 2px;
-      background: rgba(229, 115, 115, 0.14);
+      background: color-mix(in srgb, var(--problem) 14%, transparent);
     }
   }
 }

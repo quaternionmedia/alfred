@@ -60,8 +60,9 @@ it loops over.
 | `lanes.spec.js` | The timeline's lanes (src/lanes/Lanes.js): the ruler above the clips, and the words, the sound, the effects and the cues under them, at one scale. | 12 |
 | `login.spec.js` | Logging in, registering, and the links the server mails. | 14 |
 | `media.spec.js` | Media the browser fetches by itself. | 14 |
-| `navigation.spec.js` | Navigation and routing. | 8 |
+| `navigation.spec.js` | Navigation and routing. | 9 |
 | `otto.spec.js` | Otto editor toolbar. | 6 |
+| `palette.spec.js` | The page's colours: the corpus's palette, in one stylesheet. | 3 |
 | `performance.spec.js` | Page-load budget. | 1 |
 | `projects.spec.js` | Choosing a project. | 14 |
 | `recipes.spec.js` | The recipes, written to be watched. | 8 |

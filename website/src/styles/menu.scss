@@ -3,7 +3,7 @@ header {
   display: flex;
   align-items: center;
   width: 100%;
-  background: var(--grey);
+  background: var(--ground);
 }
 
 //----------------------------  Menu Bar  -----------------------------------
@@ -25,6 +25,7 @@ header {
   width: 180px;
   height: auto;
   cursor: pointer;
+  filter: var(--picture-filter);
 }
 
 .menuLinks {
@@ -37,20 +38,44 @@ header {
 
 .menuLinks > * {
   cursor: pointer;
-  color: var(--grey5);
+  color: var(--muted);
   text-decoration: none;
 }
 
 .menuLinks :visited {
-  color: var(--grey5);
+  color: var(--muted);
 }
 
 .menuLinks .active {
-  color: var(--grey7);
+  color: var(--ink);
 }
 
 .menuLinks :hover {
-  color: var(--grey0);
+  color: var(--ink);
+}
+
+// The other colour scheme, on every page.
+.schemebutton {
+  flex: 0 0 auto;
+  min-height: 28px;
+  margin-right: 15px;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
 }
 
 // A phone gives the logo less height. The header stands above the rail, the
