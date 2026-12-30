@@ -710,6 +710,10 @@ accepted are now refused, and a production stack needs its own signing key.
 
 ### CI and release
 
+- **Governance current with `project/alfred`.** `governance/qm` moves to the
+  project branch's tip, and `adr-lint.yml`, `one-pr-check.yml` and `CLAUDE.md`
+  are copied again from its seed. A finished pull request that is stacked on
+  another may be marked ready.
 - **CI tests on Python 3.11, against the vendored engine and the lockfile.** It
   needs quaternionmedia/.github's `fix/ruff-check-and-python-input` merged
   first, for `ruff check` and the pytest workflow's `python_version` and
