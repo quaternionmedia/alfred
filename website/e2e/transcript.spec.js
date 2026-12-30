@@ -103,9 +103,13 @@ const going = page => page.locator('#transcript-text .word.going')
 
 const phone = () => test.info().project.name === 'phone'
 
-/** Open Edit with the Transcript panel shown: its tab at 1200x800, the stage's switch on a phone. */
+/**
+ * Open Edit with the Transcript panel shown: its tab at 1200x800, the stage's switch on a
+ * phone. The phone is a tall one: a drag near a scrolling panel's edge scrolls it, and on a
+ * short phone the whole panel is near its edge.
+ */
 async function openTranscript(page, project) {
-  if (!phone()) await page.setViewportSize({ width: 1200, height: 800 })
+  await page.setViewportSize(phone() ? { width: 390, height: 1100 } : { width: 1200, height: 800 })
   await page.goto(`/#!/?project=${project._id}&stage=edit`)
   await showTranscript(page)
 }
@@ -126,9 +130,12 @@ async function showTranscript(page) {
   await expect(page.locator('#panel-transcript')).toBeVisible()
 }
 
-/** Mouse-drag from word `a` to word `b`. */
+/**
+ * Mouse-drag from word `a` to word `b`, from the middle of the panel: a drag begun
+ * at its edge scrolls it, and the words leave the pointer.
+ */
 async function dragAcross(page, a, b) {
-  await a.scrollIntoViewIfNeeded()
+  await a.evaluate(word => word.scrollIntoView({ block: 'center' }))
   const from = await a.boundingBox()
   const to = await b.boundingBox()
   await page.mouse.move(from.x + 2, from.y + from.height / 2)
