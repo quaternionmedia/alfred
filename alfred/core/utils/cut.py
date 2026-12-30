@@ -333,7 +333,9 @@ def retext(
 def cut_ranges(timeline: Optional[dict], ranges: Optional[Iterable]) -> dict:
     """Cut `ranges` (`[start, end]` pairs, any order) out of
     `{clips, captions, words}`. Clips are placed by `start`, on any number of
-    tracks. Returns `{clips, captions, words, removed, spans}`."""
+    tracks. Returns `{clips, captions, words, removed, spans, rewritten,
+    dropped}`, the last two the count of captions whose text changed and of
+    captions gone."""
     timeline = timeline or {}
     present = _present(timeline.get('clips'))
     spans = cut_spans(ranges, timeline_end(present))
@@ -376,6 +378,12 @@ def cut_ranges(timeline: Optional[dict], ranges: Optional[Iterable]) -> dict:
         'words': [w for w in kept_words if w is not None],
         'removed': removed,
         'spans': spans,
+        'rewritten': sum(
+            1
+            for before, after in zip(captions, kept_captions, strict=True)
+            if after is not None and after.get('text') != before.get('text')
+        ),
+        'dropped': sum(1 for c in kept_captions if c is None),
     }
 
 

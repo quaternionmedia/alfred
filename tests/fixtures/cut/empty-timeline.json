@@ -144,6 +144,8 @@
       }
     ],
     "removed": 0,
-    "spans": []
+    "spans": [],
+    "rewritten": 0,
+    "dropped": 0
   }
 }
